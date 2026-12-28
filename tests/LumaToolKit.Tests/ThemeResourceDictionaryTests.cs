@@ -56,12 +56,12 @@ public sealed class ThemeResourceDictionaryTests
     }
 
     [Fact]
-    public void LaunchAuthorization_IsAsyncAndManifestUsesPerProcessElevation()
+    public void LocalLaunch_NoMandatoryAuthorizationAndManifestUsesPerProcessElevation()
     {
         string mainViewModel = File.ReadAllText(Path.Combine(RepoRoot, "src", "LumaToolKit", "ViewModels", "MainViewModel.cs"));
-        Assert.Contains("await AuthorizeExecutableLaunchAsync", mainViewModel, StringComparison.Ordinal);
-        Assert.Contains("private async Task<bool> AuthorizeExecutableLaunchAsync", mainViewModel, StringComparison.Ordinal);
-        Assert.Contains("requirePublisherMatch: !string.IsNullOrWhiteSpace(expectedPublisher)", mainViewModel, StringComparison.Ordinal);
+        Assert.DoesNotContain("AuthorizeExecutableLaunchAsync", mainViewModel, StringComparison.Ordinal);
+        Assert.Contains("private async Task LaunchCardAsync", mainViewModel, StringComparison.Ordinal);
+        Assert.Contains("VerifyAppFileCommand", mainViewModel, StringComparison.Ordinal);
         Assert.DoesNotContain("GetAwaiter().GetResult()", mainViewModel, StringComparison.Ordinal);
 
         XDocument manifest = XDocument.Load(Path.Combine(RepoRoot, "src", "LumaToolKit", "app.manifest"));
