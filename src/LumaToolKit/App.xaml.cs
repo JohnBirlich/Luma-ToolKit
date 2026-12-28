@@ -156,8 +156,7 @@ public partial class App : Application
             driverCatalogService,
             iconExtractor,
             dialogService,
-            settings,
-            unsignedApprovals);
+            settings);
 
         var mainWindow = new MainWindow(_mainViewModel, _instanceGuard.RestoreMessageId);
         MainWindow = mainWindow;

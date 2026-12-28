@@ -129,13 +129,14 @@ public sealed class InstallationQueueService : IInstallationQueueService
                     continue;
                 }
 
-                // The built-in runtime package must use the exact same pinned validation
-                // as the dedicated page, never the ordinary optional unsigned-file gate.
+                item.VerificationResult = null;
+
+                // Use the same local-package preparation as the dedicated runtime page.
                 if (VcRuntimesService.IsDedicatedRuntime(item.Entry))
                 {
                     item.Status = InstallItemStatus.Running;
                     item.StartedAt = DateTime.Now;
-                    item.StatusMessage = "Проверка целостности комплекта Visual C++ Runtimes...";
+                    item.StatusMessage = "Подготовка комплекта Visual C++ Runtimes...";
                     onItemUpdated?.Invoke(item);
                     ReportProgress(progress, i, total, succeeded, failed, skipped, item, isRunning: true);
 
@@ -145,7 +146,7 @@ public sealed class InstallationQueueService : IInstallationQueueService
                     item.ExitCode = runtimeResult.ExitCode;
                     item.StatusMessage = runtimeResult.Summary;
                     item.AppliedArguments = runtimeResult.Arguments;
-                    item.Status = runtimeResult.VerificationBlocked ? InstallItemStatus.BlockedSecurity
+                    item.Status = runtimeResult.VerificationBlocked ? InstallItemStatus.Failed
                         : runtimeResult.CancelledByUser ? InstallItemStatus.CancelledByUser
                         : runtimeResult.ExitCode is 3010 or 1641 && runtimeResult.Succeeded ? InstallItemStatus.SucceededRebootRequired
                         : runtimeResult.Succeeded ? InstallItemStatus.Succeeded
@@ -155,7 +156,7 @@ public sealed class InstallationQueueService : IInstallationQueueService
                     else if (item.Status is InstallItemStatus.CancelledByUser or InstallItemStatus.LaunchedUnverified) skipped++;
                     else failed++;
                     if (runtimeResult.VerificationBlocked)
-                        RecordItemHistory(item, "BlockedSecurity");
+                        RecordItemHistory(item, "RuntimePreparationFailed");
                     onItemUpdated?.Invoke(item);
                     ReportProgress(progress, i + 1, total, succeeded, failed, skipped, item, isRunning: true);
                     continue;
@@ -232,7 +233,9 @@ public sealed class InstallationQueueService : IInstallationQueueService
                         resolvedByDownload = dlRes.Status == BatchDownloadItemStatus.Downloaded;
                         downloadedExecutableHash = dlRes.ExpectedSha256;
                         item.VerificationResult = dlRes.Verification;
-                        item.StatusMessage = $"Загружено ({dlRes.SourceUsed}) — проверка безопасности перед запуском...";
+                        item.StatusMessage = resolvedByDownload
+                            ? $"Загружено ({dlRes.SourceUsed}) — проверка безопасности перед запуском..."
+                            : "Локальный установщик найден.";
                         onItemUpdated?.Invoke(item);
                     }
                     else
@@ -284,7 +287,9 @@ public sealed class InstallationQueueService : IInstallationQueueService
                     continue;
                 }
 
-                // Mandatory pre-launch security gate: SHA-256 + Authenticode policy (cannot be bypassed by any option or caller).
+                // Only newly downloaded executables need the download security gate.
+                // Existing local files are selected by the user; catalog hashes are not launch requirements.
+                if (resolvedByDownload)
                 {
                     item.Status = InstallItemStatus.Running;
                     item.StartedAt ??= DateTime.Now;
@@ -295,11 +300,7 @@ public sealed class InstallationQueueService : IInstallationQueueService
                     SourceEntry? itemSource = _sourceLookup?.Invoke(item.Entry.EffectiveSourceId);
                     // A completed download already resolved its digest scope. Do not
                     // fall back to archive metadata when launching an extracted executable.
-                    string? expectedSha = resolvedByDownload
-                        ? downloadedExecutableHash
-                        : (!string.IsNullOrWhiteSpace(item.ExpectedSha256)
-                            ? item.ExpectedSha256
-                            : (!string.IsNullOrWhiteSpace(item.Entry.Sha256) ? item.Entry.Sha256 : itemSource?.Sha256));
+                    string? expectedSha = downloadedExecutableHash;
                     string? expectedPublisher = itemSource?.Publisher;
 
                     FileVerificationResult verification;

@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using LumaToolKit.Core.Models;
 using LumaToolKit.Core.Services;
 using Xunit;
@@ -42,7 +41,7 @@ public sealed class VcRuntimesServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task RunInstallAllAsync_ExecutesWithPackageFolderAsVerifiedWorkingDirectoryStreamsOutputAndLogs()
+    public async Task RunInstallAllAsync_ExecutesWithPackageFolderAsStagedWorkingDirectoryStreamsOutputAndLogs()
     {
         Directory.CreateDirectory(_paths.VcRuntimesDirectory);
         string batPath = Path.Combine(_paths.VcRuntimesDirectory, "install_all.bat");
@@ -63,7 +62,7 @@ public sealed class VcRuntimesServiceTests : IDisposable
             return new ProcessRunResult(true, false, 0, null, "Installing VC++ 2015-2022...\nCompleted.");
         });
 
-        var service = CreateWithFixtureManifest(runner);
+        var service = new VcRuntimesService(_paths, runner, _history, _logger);
 
         RuntimePackageStatus inspected = service.InspectPackage();
         Assert.True(inspected.FolderExists);
@@ -97,46 +96,68 @@ public sealed class VcRuntimesServiceTests : IDisposable
         Assert.Contains(history, r => r.AppId == "vc-runtimes" && r.ExitCode == 0);
     }
 
-    [Theory]
-    [InlineData("changed-bat")]
-    [InlineData("changed-exe")]
-    [InlineData("missing-companion")]
-    [InlineData("extra-file")]
-    public async Task RunInstallAllAsync_BlocksChangesAfterSuccessfulInspection(string mutation)
+    [Fact]
+    public async Task RunInstallAllAsync_AcceptsUpdatedFilesAndExtraCompanions()
     {
         string folder = _paths.VcRuntimesDirectory;
         Directory.CreateDirectory(folder);
         string bat = Path.Combine(folder, VcRuntimesService.ScriptFileName);
-        string exe = Path.Combine(folder, "vcredist2022_x64.exe");
+        string exe = Path.Combine(folder, "new-version.exe");
         File.WriteAllText(bat, "@echo off");
         File.WriteAllBytes(exe, [1, 2, 3]);
-        var service = CreateWithFixtureManifest(new CaptureRunner(_ => throw new InvalidOperationException("Unexpected launch")));
-
-        Assert.True(service.InspectPackage().IsReady);
-        switch (mutation)
+        var runner = new CaptureRunner(req =>
         {
-            case "changed-bat": File.WriteAllText(bat, "@echo yes"); break;
-            case "changed-exe": File.WriteAllBytes(exe, [1, 2, 4]); break;
-            case "missing-companion": File.Delete(exe); break;
-            case "extra-file": File.WriteAllText(Path.Combine(folder, "unexpected.dat"), "extra"); break;
-        }
+            Assert.Equal("@echo updated", File.ReadAllText(Path.Combine(req.WorkingDirectory, VcRuntimesService.ScriptFileName)));
+            Assert.Equal(new byte[] { 4, 5 }, File.ReadAllBytes(Path.Combine(req.WorkingDirectory, "new-version.exe")));
+            Assert.Equal("extra", File.ReadAllText(Path.Combine(req.WorkingDirectory, "extras", "notes.txt")));
+            return new ProcessRunResult(true, false, 0, null);
+        });
+        var service = new VcRuntimesService(_paths, runner, _history, _logger);
+        Assert.True(service.InspectPackage().IsReady);
+        File.WriteAllText(bat, "@echo updated");
+        File.WriteAllBytes(exe, [4, 5]);
+        Directory.CreateDirectory(Path.Combine(folder, "extras"));
+        File.WriteAllText(Path.Combine(folder, "extras", "notes.txt"), "extra");
+        Assert.True(service.InspectPackage().IsReady);
 
+        var result = await service.RunInstallAllAsync(false, ProfileKeys.Basic);
+        Assert.True(result.Succeeded);
+        Assert.False(result.VerificationBlocked);
+        Assert.Equal("@echo updated", File.ReadAllText(bat));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RunInstallAllAsync_ReportsMissingRequiredFiles(bool missingBat)
+    {
+        string folder = _paths.VcRuntimesDirectory;
+        Directory.CreateDirectory(folder);
+        if (missingBat)
+            File.WriteAllBytes(Path.Combine(folder, "new-version.exe"), [1, 2, 3]);
+        else
+            File.WriteAllText(Path.Combine(folder, VcRuntimesService.ScriptFileName), "@echo off");
+        var runner = new CaptureRunner(_ => throw new InvalidOperationException("Unexpected launch"));
+        var service = new VcRuntimesService(_paths, runner, _history, _logger);
         Assert.False(service.InspectPackage().IsReady);
         var result = await service.RunInstallAllAsync(true, ProfileKeys.Basic);
         Assert.False(result.Succeeded);
-        Assert.True(result.VerificationBlocked);
         Assert.False(result.ProcessStarted);
     }
 
     [Fact]
-    public async Task Queue_BlocksUnverifiedRuntimeEvenWhenManifestIsNotRequestedByUi()
+    public async Task Queue_RunsUserProvidedRuntimeWithoutVersionManifest()
     {
         string folder = _paths.VcRuntimesDirectory;
         Directory.CreateDirectory(folder);
         string bat = Path.Combine(folder, VcRuntimesService.ScriptFileName);
         File.WriteAllText(bat, "@echo off");
-        File.WriteAllBytes(Path.Combine(folder, "vcredist2010_x64.exe"), [1, 2, 3]);
-        var runner = new CaptureRunner(_ => throw new InvalidOperationException("Unexpected launch"));
+        File.WriteAllBytes(Path.Combine(folder, "custom-runtime.exe"), [1, 2, 3]);
+        var runner = new CaptureRunner(req =>
+        {
+            Assert.True(File.Exists(Path.Combine(req.WorkingDirectory, "custom-runtime.exe")));
+            return new ProcessRunResult(true, false, 0, null);
+        });
         var queue = new InstallationQueueService(_paths, new AppAvailabilityService(_paths), runner, _logger);
         var item = new InstallQueueItem
         {
@@ -152,20 +173,7 @@ public sealed class VcRuntimesServiceTests : IDisposable
         };
 
         await queue.ExecuteQueueAsync([item], new InstallExecutionOptions(false));
-        Assert.Equal(InstallItemStatus.BlockedSecurity, item.Status);
-    }
-
-    private VcRuntimesService CreateWithFixtureManifest(IProcessRunner runner)
-    {
-        var fixtureManifest = Directory.EnumerateFiles(_paths.VcRuntimesDirectory)
-            .ToDictionary(file => Path.GetFileName(file),
-                file =>
-                {
-                    byte[] bytes = File.ReadAllBytes(file);
-                    return (bytes.LongLength, Convert.ToHexString(SHA256.HashData(bytes)));
-                }, StringComparer.OrdinalIgnoreCase);
-
-        return new VcRuntimesService(_paths, runner, _history, _logger, fixtureManifest);
+        Assert.Equal(InstallItemStatus.Succeeded, item.Status);
     }
 
     public void Dispose()

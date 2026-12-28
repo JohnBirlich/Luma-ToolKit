@@ -132,7 +132,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private int _isoCount;
     private int _scriptFilesCount;
     private bool _isRefreshing;
-    private readonly UnsignedFileApprovalStore _unsignedApprovals;
     private readonly HashSet<string> _activeLaunchKeys = new(StringComparer.OrdinalIgnoreCase);
 
     // Counts for active profile
@@ -175,10 +174,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         IScriptCatalogService scriptCatalog,
         IIconExtractorService iconExtractor,
         IDialogService dialogs,
-        LauncherSettings initialSettings,
-        UnsignedFileApprovalStore? unsignedApprovals = null)
+        LauncherSettings initialSettings)
     {
-        _unsignedApprovals = unsignedApprovals ?? new UnsignedFileApprovalStore();
         _paths = paths;
         _logger = logger;
         _configService = configService;
@@ -251,7 +248,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         // App CRUD & launch commands
         LaunchAppCommand = new AsyncRelayCommand<AppCardViewModel>(card => LaunchCardAsync(card, forceAdmin: false));
         LaunchAppAsAdminCommand = new AsyncRelayCommand<AppCardViewModel>(card => LaunchCardAsync(card, forceAdmin: true));
-        LaunchPackageExecutableCommand = new AsyncRelayCommand<AppCardViewModel>(LaunchSelectedPackageExecutableAsync);
+        LaunchPackageExecutableCommand = new RelayCommand<AppCardViewModel>(LaunchSelectedPackageExecutable);
         SetPackageMainExecutableCommand = new RelayCommand<AppCardViewModel>(SetSelectedPackageMainExecutable);
         OpenAppFolderCommand = new RelayCommand<AppCardViewModel>(OpenAppFolder);
         CopyRelativePathCommand = new RelayCommand<AppCardViewModel>(CopyRelativePath);
@@ -1939,22 +1936,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         try
         {
-            string? resolvedToVerify = ResolveLocalExecutableForSecurityGate(card.Entry, targetExe);
-            if (!string.IsNullOrWhiteSpace(resolvedToVerify))
-            {
-                SourceEntry? src = FindSourceById(card.Entry.EffectiveSourceId);
-                string? expectedSha = !string.IsNullOrWhiteSpace(card.Entry.Sha256) ? card.Entry.Sha256 : src?.Sha256;
-                if (!await AuthorizeExecutableLaunchAsync(card.Entry.Name, resolvedToVerify, expectedSha, src?.Publisher))
-                {
-                    return;
-                }
-            }
-
+            string? resolvedLocalExecutable = ResolveLocalExecutable(card.Entry, targetExe);
             string? workingDirectoryOverride = null;
             bool deployPortable = card.ProgramType == ProgramType.Portable && targetExe is null && !useInstalledBrowser;
-            if (deployPortable && !string.IsNullOrWhiteSpace(resolvedToVerify) && File.Exists(resolvedToVerify))
+            if (deployPortable && !string.IsNullOrWhiteSpace(resolvedLocalExecutable) && File.Exists(resolvedLocalExecutable))
             {
-                string sourceDirectory = FindPortableSourceDirectory(resolvedToVerify);
+                string sourceDirectory = FindPortableSourceDirectory(resolvedLocalExecutable);
                 string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
                 if (string.IsNullOrWhiteSpace(desktop))
                 {
@@ -1963,13 +1950,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
                 ShowToast(LocalizationService.Translate("Копирование Portable-папки на рабочий стол..."), "#22D3EE");
                 PortableDeploymentResult deployment = await Task.Run(() =>
-                    PortableDeploymentService.DeployExecutable(sourceDirectory, resolvedToVerify, desktop, card.Entry.Name));
+                    PortableDeploymentService.DeployExecutable(sourceDirectory, resolvedLocalExecutable, desktop, card.Entry.Name));
                 if (!deployment.IsSuccess || string.IsNullOrWhiteSpace(deployment.DeployedExecutablePath))
                 {
                     _dialogs.ShowMessage(
                         "Не удалось подготовить Portable-копию",
                         $"Не удалось скопировать Portable-папку: {deployment.Message}",
-                        $"Программа: {card.Entry.Name}\nИсходный файл: {resolvedToVerify}",
+                        $"Программа: {card.Entry.Name}\nИсходный файл: {resolvedLocalExecutable}",
                         DialogTone.Error);
                     return;
                 }
@@ -2045,7 +2032,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         return executableDirectory;
     }
 
-    private async Task LaunchSelectedPackageExecutableAsync(AppCardViewModel? card)
+    private void LaunchSelectedPackageExecutable(AppCardViewModel? card)
     {
         if (card is null) return;
         if (VcRuntimesService.IsDedicatedRuntime(card.Entry))
@@ -2065,16 +2052,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         try
         {
-            string? resolvedToVerify = ResolveLocalExecutableForSecurityGate(card.Entry, card.SelectedPackageExecutable);
-            if (!string.IsNullOrWhiteSpace(resolvedToVerify))
-            {
-                SourceEntry? src = FindSourceById(card.Entry.EffectiveSourceId);
-                if (!await AuthorizeExecutableLaunchAsync(Path.GetFileName(resolvedToVerify), resolvedToVerify, expectedSha256: null, src?.Publisher))
-                {
-                    return;
-                }
-            }
-
             LaunchResult result = _launcher.Launch(card.Entry, forceRunAsAdmin: false, overrideExecutablePath: card.SelectedPackageExecutable);
             if (result.IsSuccess)
             {
@@ -2096,7 +2073,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    private string? ResolveLocalExecutableForSecurityGate(AppEntry entry, string? overrideExecutablePath)
+    private string? ResolveLocalExecutable(AppEntry entry, string? overrideExecutablePath)
     {
         if (entry.ParsedProgramType == ProgramType.System && string.IsNullOrWhiteSpace(overrideExecutablePath))
         {
@@ -2120,77 +2097,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         return !string.IsNullOrWhiteSpace(inspected.ResolvedPrimaryExecutable) && File.Exists(inspected.ResolvedPrimaryExecutable)
             ? inspected.ResolvedPrimaryExecutable
             : null;
-    }
-
-    private async Task<bool> AuthorizeExecutableLaunchAsync(
-        string displayName,
-        string fullPath,
-        string? expectedSha256,
-        string? expectedPublisher)
-    {
-        FileVerificationResult verify;
-        try
-        {
-            verify = await _verification.VerifyFileAsync(
-                fullPath,
-                string.IsNullOrWhiteSpace(expectedSha256) ? null : expectedSha256,
-                expectedPublisher);
-        }
-        catch (Exception ex)
-        {
-            _logger.Error("SecurityGate", $"Ошибка проверки файла «{displayName}» ({fullPath}): {ex.Message}", ex);
-            _dialogs.ShowMessage(
-                "Запуск заблокирован — ошибка проверки",
-                $"Не удалось выполнить проверку SHA-256 / цифровой подписи для «{displayName}».",
-                $"Файл: {fullPath}\nОшибка: {ex.Message}\nАвтоматический запуск при ошибке проверки запрещён.",
-                DialogTone.Error);
-            return false;
-        }
-
-        FileSecurityAssessment assessment = SecurityGatePolicy.Evaluate(
-            verify,
-            requirePublisherMatch: !string.IsNullOrWhiteSpace(expectedPublisher));
-        if (assessment.IsHardBlocked)
-        {
-            _logger.Error("SecurityGate", $"ЗАБЛОКИРОВАН запуск «{displayName}» ({fullPath}): {assessment.UserReason} | {verify.Summary}");
-            _dialogs.ShowMessage(
-                "Запуск заблокирован проверкой безопасности",
-                assessment.UserReason,
-                assessment.Detail,
-                DialogTone.Error);
-            return false;
-        }
-
-        if (assessment.RequiresExplicitConfirmation)
-        {
-            if (_unsignedApprovals.IsApproved(fullPath, verify.ActualSha256))
-            {
-                return true;
-            }
-
-            bool approved = _dialogs.ShowConfirm(
-                "Неподписанный файл — требуется подтверждение",
-                $"Файл «{Path.GetFileName(fullPath)}» ({displayName}) не имеет цифровой подписи Windows.",
-                assessment.UserReason + "\n\n" + assessment.Detail +
-                "\n\nПодтверждение действует ТОЛЬКО для этого конкретного файла (и его текущего SHA-256) в рамках текущей сессии и НЕ разрешает запуск других неподписанных файлов.",
-                "Запустить этот файл",
-                "Отмена");
-
-            if (!approved)
-            {
-                _logger.Warn("SecurityGate", $"Пользователь отменил запуск неподписанного файла «{displayName}» ({fullPath}).");
-                ShowToast($"Запуск неподписанного файла «{displayName}» отменён.", "#F59E0B");
-                return false;
-            }
-
-            if (!string.IsNullOrWhiteSpace(verify.ActualSha256))
-            {
-                _unsignedApprovals.RecordApproval(fullPath, verify.ActualSha256);
-                _logger.Warn("SecurityGate", $"Пользователь подтвердил запуск неподписанного файла «{displayName}» ({Path.GetFileName(fullPath)}, SHA-256: {verify.ActualSha256}).");
-            }
-        }
-
-        return true;
     }
 
     private void SetSelectedPackageMainExecutable(AppCardViewModel? card)
@@ -3252,7 +3158,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private async Task RunVcRuntimesWithConfirmationAsync()
     {
-        // The service stages and verifies every file again before it starts a process.
+        // The service stages the local package and checks required files before starting.
         if (VcRuntimeStatus is not { IsReady: true } status) return;
 
         VcIsRunning = true;
