@@ -12,7 +12,7 @@
                     </Grid.ColumnDefinitions>
                     <StackPanel Margin="0,0,18,0">
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,5">
-                            <TextBlock Text="Visual C++ Runtimes All-in-One (Jul 2025)" FontSize="17" FontWeight="Bold" Foreground="{DynamicResource BrushTextPrimary}" />
+                            <TextBlock Text="Visual C++ Runtimes All-in-One" FontSize="17" FontWeight="Bold" Foreground="{DynamicResource BrushTextPrimary}" />
                             <Border CornerRadius="6" Padding="8,2" Margin="10,0,0,0" Background="{DynamicResource BrushCyanDim}" VerticalAlignment="Center">
                                 <TextBlock Text="{Binding VcStatusBadgeText}" FontSize="10.5" FontWeight="Bold"
                                            Foreground="{Binding VcStatusAccentHex, Converter={StaticResource HexToBrushConverter}}" />
@@ -74,7 +74,7 @@
                     <StackPanel>
                         <TextBlock Text="Предпросмотр install_all.bat (только чтение)" FontSize="13.5" FontWeight="SemiBold"
                                    Foreground="{DynamicResource BrushTextPrimary}" Margin="0,0,0,4" />
-                        <TextBlock Text="Предпросмотр не проверяет целостность. Лаунчер запускает только проверенную локальную копию исходного комплекта."
+                        <TextBlock Text="Локальный комплект копируется во временную папку без проверки эталонных хешей. Запускайте только доверенные файлы."
                                    FontSize="11" Foreground="{DynamicResource BrushTextMuted}" TextWrapping="Wrap" Margin="0,0,0,8" />
                         <TextBox Text="{Binding VcRuntimeStatus.BatScriptContent, Mode=OneWay}"
                                  IsReadOnly="True"

@@ -195,155 +195,112 @@ public sealed class SecurityHardeningTests : IDisposable
         Assert.False(store.IsApproved(fileA, sha1));
     }
 
-    [Fact]
-    public async Task Queue_DefaultConstructor_CannotBypassSecurityGateForUnsignedFile()
+    [Theory]
+    [InlineData("exe")]
+    [InlineData("msi")]
+    [InlineData("bat")]
+    [InlineData("cmd")]
+    public async Task Queue_LocalFileRunsWithoutHashOrSignatureVerification(string extension)
     {
-        string exe = CreateDummyExe("Shared/Utilities/Unsigned/Installer/unsigned.exe", "UNSIGNED-PAYLOAD"u8.ToArray());
+        string relative = $"Shared/Utilities/Local/Installer/tool.{extension}";
+        string path = CreateDummyExe(relative, "LOCAL-V1"u8.ToArray());
         var runner = new RecordingRunner();
-
-        // Construct with minimal 4 args (no confirmation callback) -> must fail closed and NEVER run process!
-        var queue = new InstallationQueueService(_paths, _availability, runner, _logger);
-        var item = MakeQueueItem("u1", "UnsignedTool", "../Programs/Shared/Utilities/Unsigned/Installer/unsigned.exe");
+        var queue = new InstallationQueueService(_paths, _availability, runner, _logger,
+            verification: new UnexpectedVerifier(),
+            confirmUnsignedAsync: (_, _) => throw new InvalidOperationException("Local files must not prompt."));
+        var item = MakeQueueItem("local", "Local tool", "../Programs/" + relative);
+        item.Entry.Sha256 = new string('F', 64);
+        item.ExpectedSha256 = "stale metadata";
 
         await queue.ExecuteQueueAsync([item], new InstallExecutionOptions(false));
+        Assert.Single(runner.Launched);
+        Assert.Equal(InstallItemStatus.Succeeded, item.Status);
+        Assert.Null(item.VerificationResult);
 
-        Assert.Empty(runner.Launched);
-        Assert.True(
-            item.Status is InstallItemStatus.CancelledByUser or InstallItemStatus.BlockedSecurity,
-            $"Expected fail-closed status, got {item.Status}: {item.StatusMessage}");
-        Assert.True(File.Exists(exe));
-    }
-
-    [Fact]
-    public async Task Queue_TrustedSignatureWithWrongExpectedPublisher_IsBlockedBeforeLaunch()
-    {
-        CreateDummyExe("Shared/Utilities/Publisher/Installer/app.exe", "SIGNED-BUT-WRONG-VENDOR"u8.ToArray());
-        var runner = new RecordingRunner();
-        var expectedSource = new SourceEntry { Id = "expected-vendor", Publisher = "Expected Vendor Ltd" };
-        var queue = new InstallationQueueService(
-            _paths,
-            _availability,
-            runner,
-            _logger,
-            sourceLookup: id => id == expectedSource.Id ? expectedSource : null,
-            verification: new FixedStatusVerifier(SignatureStatus.ValidTrusted, publisherMatches: false));
-
-        var item = MakeQueueItem("vendor-app", "Vendor App", "../Programs/Shared/Utilities/Publisher/Installer/app.exe");
-        item.Entry.SourceId = expectedSource.Id;
-        await queue.ExecuteQueueAsync([item], new InstallExecutionOptions(false));
-
-        Assert.Empty(runner.Launched);
-        Assert.Equal(InstallItemStatus.BlockedSecurity, item.Status);
-        Assert.Contains("издатель", item.StatusMessage, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public async Task Queue_UnsignedConfirmation_IsPerFile_AndRePromptsWhenFileChanges()
-    {
-        string exeA = CreateDummyExe("Shared/Utilities/U/Installer/a.exe", "VERSION-1"u8.ToArray());
-        CreateDummyExe("Shared/Utilities/U/Installer/b.exe", "OTHER-APP"u8.ToArray());
-
-        var promptedFiles = new List<string>();
-        var approvals = new UnsignedFileApprovalStore();
-        var verifier = new FixedStatusVerifier(SignatureStatus.Unsigned);
-        var runner = new RecordingRunner();
-
-        var queue = new InstallationQueueService(
-            _paths, _availability, runner, _logger,
-            verification: verifier,
-            confirmUnsignedAsync: (item, assessment) =>
-            {
-                promptedFiles.Add(Path.GetFileName(assessment.Verification.FilePath));
-                return Task.FromResult(true);
-            },
-            approvalStore: approvals);
-
-        var itemA1 = MakeQueueItem("a", "App A", "../Programs/Shared/Utilities/U/Installer/a.exe");
-        var itemB = MakeQueueItem("b", "App B", "../Programs/Shared/Utilities/U/Installer/b.exe");
-        await queue.ExecuteQueueAsync([itemA1, itemB], new InstallExecutionOptions(false));
-
-        // Both distinct files prompted separately — no global approval!
-        Assert.Equal(["a.exe", "b.exe"], promptedFiles);
+        File.WriteAllBytes(path, "LOCAL-V2"u8.ToArray());
+        var updated = MakeQueueItem("local", "Local tool", "../Programs/" + relative);
+        updated.Entry.Sha256 = item.Entry.Sha256;
+        await queue.ExecuteQueueAsync([updated], new InstallExecutionOptions(false));
         Assert.Equal(2, runner.Launched.Count);
-
-        // Re-running identical unchanged a.exe in same session reuses exact (path, sha256) approval
-        var itemA2 = MakeQueueItem("a", "App A", "../Programs/Shared/Utilities/U/Installer/a.exe");
-        await queue.ExecuteQueueAsync([itemA2], new InstallExecutionOptions(false));
-        Assert.Equal(2, promptedFiles.Count);
-
-        // Modifying 1 byte in a.exe changes SHA-256 -> MUST prompt again!
-        File.WriteAllBytes(exeA, "VERSION-2"u8.ToArray());
-        var itemA3 = MakeQueueItem("a", "App A", "../Programs/Shared/Utilities/U/Installer/a.exe");
-        await queue.ExecuteQueueAsync([itemA3], new InstallExecutionOptions(false));
-        Assert.Equal(["a.exe", "b.exe", "a.exe"], promptedFiles);
-    }
-
-    [Fact]
-    public async Task Queue_UnsignedCancelledByUser_DoesNotLaunchProcess()
-    {
-        CreateDummyExe("Shared/Utilities/Cancel/Installer/tool.exe", "DATA"u8.ToArray());
-        var runner = new RecordingRunner();
-        var verifier = new FixedStatusVerifier(SignatureStatus.Unsigned);
-
-        var queue = new InstallationQueueService(
-            _paths, _availability, runner, _logger,
-            verification: verifier,
-            confirmUnsignedAsync: (_, _) => Task.FromResult(false));
-
-        var item = MakeQueueItem("c", "CancelMe", "../Programs/Shared/Utilities/Cancel/Installer/tool.exe");
-        var summary = await queue.ExecuteQueueAsync([item], new InstallExecutionOptions(false));
-
-        Assert.Empty(runner.Launched);
-        Assert.Equal(InstallItemStatus.CancelledByUser, item.Status);
-        Assert.Equal(1, summary.SkippedCount);
+        Assert.Equal(InstallItemStatus.Succeeded, updated.Status);
     }
 
     [Theory]
-    [InlineData(SignatureStatus.Revoked)]
-    [InlineData(SignatureStatus.UntrustedOrInvalid)]
-    [InlineData(SignatureStatus.UntrustedPublisher)]
-    [InlineData(SignatureStatus.Error)]
-    [InlineData(SignatureStatus.UnsupportedOnPlatform)]
-    public async Task Queue_HardBlocksUntrustedRevokedInvalidAndErrorSignatures_EvenIfConfirmCallbackReturnsTrue(SignatureStatus badStatus)
+    [InlineData(SignatureStatus.ValidTrusted, false, true)]
+    [InlineData(SignatureStatus.ValidTrusted, true, false)]
+    [InlineData(SignatureStatus.Revoked, false, false)]
+    [InlineData(SignatureStatus.UntrustedOrInvalid, false, false)]
+    [InlineData(SignatureStatus.UntrustedPublisher, false, false)]
+    [InlineData(SignatureStatus.Error, false, false)]
+    [InlineData(SignatureStatus.UnsupportedOnPlatform, false, false)]
+    public async Task Queue_FreshDownloadsStillBlockBadHashOrSignature(
+        SignatureStatus status, bool badHash, bool badPublisher)
     {
-        CreateDummyExe("Shared/Utilities/Bad/Installer/bad.exe", "TAMPERED"u8.ToArray());
-        bool confirmWasCalled = false;
+        const string relative = "Shared/Utilities/Remote/Installer/tool.exe";
         var runner = new RecordingRunner();
-        var verifier = new FixedStatusVerifier(badStatus);
-
-        var queue = new InstallationQueueService(
-            _paths, _availability, runner, _logger,
-            verification: verifier,
-            confirmUnsignedAsync: (_, _) => { confirmWasCalled = true; return Task.FromResult(true); });
-
-        var item = MakeQueueItem("bad", "BadApp", "../Programs/Shared/Utilities/Bad/Installer/bad.exe");
-        var progress = await queue.ExecuteQueueAsync([item], new InstallExecutionOptions(false));
-
-        Assert.False(confirmWasCalled);
+        var source = new SourceEntry { Id = "vendor", Publisher = badPublisher ? "Expected Vendor" : "" };
+        var downloader = new QueueDownloadStub(app =>
+        {
+            string path = CreateDummyExe(relative, "DOWNLOADED"u8.ToArray());
+            return new BatchDownloadItemResult(app.Id, app.Name, BatchDownloadItemStatus.Downloaded,
+                "downloaded", "test", path, path, null, null, 10, 0,
+                ExpectedSha256: badHash ? new string('F', 64) : null);
+        });
+        var queue = new InstallationQueueService(_paths, _availability, runner, _logger,
+            missingDownloader: downloader, sourceLookup: _ => source,
+            verification: new FixedStatusVerifier(status, publisherMatches: !badPublisher),
+            confirmUnsignedAsync: (_, _) => throw new InvalidOperationException("Hard blocks must not prompt."));
+        var item = MakeQueueItem("remote", "Remote app", "../Programs/" + relative);
+        item.Entry.SourceId = source.Id;
+        await queue.ExecuteQueueAsync([item], new InstallExecutionOptions(false, DownloadMissingFromOfficialSources: true));
         Assert.Empty(runner.Launched);
         Assert.Equal(InstallItemStatus.BlockedSecurity, item.Status);
-        Assert.Equal(1, progress.FailedCount);
     }
 
-    [Fact]
-    public async Task Queue_HashMismatch_BlocksValidSignedFileWithoutRunning()
+    [Theory]
+    [InlineData(true, InstallItemStatus.Succeeded)]
+    [InlineData(false, InstallItemStatus.CancelledByUser)]
+    public async Task Queue_FreshUnsignedDownloadRequiresConfirmation(bool approve, InstallItemStatus expected)
     {
-        CreateDummyExe("Shared/Utilities/Hash/Installer/app.exe", "REAL"u8.ToArray());
+        const string relative = "Shared/Utilities/Remote/Installer/unsigned.exe";
         var runner = new RecordingRunner();
-        var verifier = new FixedStatusVerifier(SignatureStatus.ValidTrusted);
+        int prompts = 0;
+        var downloader = new QueueDownloadStub(app =>
+        {
+            string path = CreateDummyExe(relative, "DOWNLOADED"u8.ToArray());
+            return new BatchDownloadItemResult(app.Id, app.Name, BatchDownloadItemStatus.Downloaded,
+                "downloaded", "test", path, path, null, null, 10, 0);
+        });
+        var queue = new InstallationQueueService(_paths, _availability, runner, _logger,
+            missingDownloader: downloader, verification: new FixedStatusVerifier(SignatureStatus.Unsigned),
+            confirmUnsignedAsync: (_, _) => { prompts++; return Task.FromResult(approve); });
+        var item = MakeQueueItem("unsigned", "Unsigned app", "../Programs/" + relative);
+        await queue.ExecuteQueueAsync([item], new InstallExecutionOptions(false, DownloadMissingFromOfficialSources: true));
+        Assert.Equal(1, prompts);
+        Assert.Equal(expected, item.Status);
+        Assert.Equal(approve ? 1 : 0, runner.Launched.Count);
+    }
 
-        var queue = new InstallationQueueService(
-            _paths, _availability, runner, _logger,
-            verification: verifier,
-            confirmUnsignedAsync: (_, _) => Task.FromResult(true));
+    private sealed class UnexpectedVerifier : IFileVerificationService
+    {
+        public Task<string> ComputeSha256Async(string filePath, CancellationToken cancellationToken = default)
+            => throw new InvalidOperationException("Unexpected local hash computation.");
 
-        var item = MakeQueueItem("h", "HashApp", "../Programs/Shared/Utilities/Hash/Installer/app.exe");
-        item.Entry.Sha256 = new string('F', 64); // wrong hash
+        public Task<FileVerificationResult> VerifyFileAsync(string filePath, string? expectedSha256 = null,
+            string? expectedPublisher = null, CancellationToken cancellationToken = default)
+            => throw new InvalidOperationException("Unexpected local verification.");
+    }
 
-        await queue.ExecuteQueueAsync([item], new InstallExecutionOptions(false));
+    private sealed class QueueDownloadStub(Func<AppEntry, BatchDownloadItemResult> download) : IMissingAppsDownloadService
+    {
+        public Task<BatchDownloadItemResult> DownloadSingleMissingAsync(AppEntry app, SourceEntry? source,
+            BatchDownloadOptions? options = null, IProgress<DownloadProgressInfo>? fileProgress = null,
+            CancellationToken cancellationToken = default) => Task.FromResult(download(app));
 
-        Assert.Empty(runner.Launched);
-        Assert.Equal(InstallItemStatus.BlockedSecurity, item.Status);
+        public Task<BatchDownloadSummary> DownloadBatchAsync(IReadOnlyList<AppEntry> apps,
+            IReadOnlyDictionary<string, SourceEntry> sourcesById, BatchDownloadOptions? options = null,
+            IProgress<BatchDownloadProgress>? progress = null, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
     }
 
     [Fact]
