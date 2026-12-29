@@ -129,6 +129,61 @@ public sealed class UsbAuditRegressionTests : IDisposable
         }
     }
 
+    private AppEntry Discovered(string name)
+    {
+        return Assert.Single(ProgramsFolderCatalog.DiscoverUnregisteredFolders(_paths.ProgramsDirectory, [],
+            _paths.TryResolvePath, path => _paths.ToPortablePath(path).Path), entry => entry.Name == name);
+    }
+
+    [Theory]
+    [InlineData("SystemTools/DISM++", "Dism++x64.exe", "Config/amd64/bcdboot.exe", "Config/x86/bcdboot.exe")]
+    [InlineData("Recovery/Hetman Partition Recovery", "HetmanPartitionRecoveryPortable.exe", "App/x64/Hetman Partition Recovery.exe", "App/x86/Hetman Partition Recovery.exe")]
+    public void DiscoveredPortableMainMatchesFolderIdentityDespiteNestedHelpers(string app, string main, string helper1, string helper2)
+    {
+        string name = app.Split('/')[1];
+        string executable = Put($"Programs/{app}/Portable/{main}");
+        Put($"Programs/{app}/Portable/{helper1}");
+        string inner = Put($"Programs/{app}/Portable/{helper2}");
+        Put($"Programs/SystemTools/Unrelated/Portable/{main}");
+        var entry = Discovered(name);
+        var service = new AppAvailabilityService(_paths);
+        var snapshot = service.Inspect(entry, false);
+        Assert.Equal(executable, snapshot.ResolvedPrimaryExecutable);
+        Assert.Equal(executable, snapshot.PortableExecutablePath);
+        Assert.True(snapshot.IsPrimaryAvailable);
+        File.Delete(executable);
+        Assert.Null(service.Inspect(entry, false).ResolvedPrimaryExecutable);
+        File.Delete(inner);
+        // A remaining nested helper without the app's identity cannot become primary.
+        if (name == "DISM++") Assert.Null(service.Inspect(entry, false).ResolvedPrimaryExecutable);
+    }
+
+    [Fact]
+    public void DiscoveredPortableDoesNotGuessBetweenMultipleTopLevelFilesOrSimilarNames()
+    {
+        const string app = "Programs/SystemTools/DISM++/Portable/";
+        string correct = Put(app + "Dism++x64.exe");
+        string competitor = Put(app + "Dism++Portable.exe");
+        Put(app + "Config/amd64/bcdboot.exe");
+        var entry = Discovered("DISM++");
+        var service = new AppAvailabilityService(_paths);
+        Assert.Null(service.Inspect(entry, false).ResolvedPrimaryExecutable);
+        File.Delete(competitor);
+        Assert.Equal(correct, service.Inspect(entry, false).ResolvedPrimaryExecutable);
+        File.Delete(correct);
+        Put(app + "Dism.exe");
+        Assert.Null(service.Inspect(entry, false).ResolvedPrimaryExecutable);
+    }
+
+    [Fact]
+    public void DiscoveredPortableScriptWithNestedExecutablesRequiresExplicitSelection()
+    {
+        Put("Programs/Automation/Natro Macro/Portable/START.bat");
+        Put("Programs/Automation/Natro Macro/Portable/lib/AutoHotkey64.exe");
+        var entry = Discovered("Natro Macro");
+        Assert.Null(new AppAvailabilityService(_paths).Inspect(entry, false).ResolvedPrimaryExecutable);
+    }
+
     [Fact]
     public void RepairUsesSelectedRootAndDoesNotRecreateRetiredStockFolders()
     {

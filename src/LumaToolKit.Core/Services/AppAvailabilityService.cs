@@ -120,7 +120,9 @@ public sealed class AppAvailabilityService : IAppAvailabilityService
             if (Directory.Exists(portDir))
             {
                 portableExe = configuredPortable && explicitFile is not null ? explicitFile :
-                    FindBestExecutableInFolder(portDir, preferInstaller: false, maxDepth: 2, configuredPortable ? expectedName : null);
+                    FindBestExecutableInFolder(portDir, preferInstaller: false, maxDepth: 2, configuredPortable ? expectedName : null,
+                        discoveredPortableName: type == ProgramType.Portable && configuredFile is null &&
+                            entry.Id.StartsWith("folder-", StringComparison.OrdinalIgnoreCase) ? Path.GetFileName(programFolder) : null);
             }
 
             string pkgDir = Path.Combine(programFolder, "Package");
@@ -538,7 +540,8 @@ public sealed class AppAvailabilityService : IAppAvailabilityService
     private static bool IsExecutablePath(string? path) =>
         !string.IsNullOrWhiteSpace(path) && SupportedExtensions.Contains(Path.GetExtension(path));
 
-    private string? FindBestExecutableInFolder(string folder, bool preferInstaller, int maxDepth, string? expectedName = null)
+    private string? FindBestExecutableInFolder(string folder, bool preferInstaller, int maxDepth, string? expectedName = null,
+        string? discoveredPortableName = null)
     {
         var candidates = new List<string>();
         CollectCandidateFiles(folder, 0, maxDepth, candidates);
@@ -555,8 +558,38 @@ public sealed class AppAvailabilityService : IAppAvailabilityService
             }).ToList();
         }
 
+        // A discovered Portable folder may include private helper binaries (for example
+        // DISM++ ships bcdboot.exe under Config). Only an unambiguous top-level EXE
+        // whose identity matches the app folder may outrank nested executables.
+        if (discoveredPortableName is not null && string.IsNullOrWhiteSpace(expectedName))
+        {
+            var direct = candidates.Where(c => string.Equals(Path.GetDirectoryName(c), folder,
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)).ToArray();
+            if (candidates.Count == 1)
+            {
+                // Keep the existing unique top-level file behaviour. A sole nested
+                // helper must not become the primary if the real EXE is removed.
+                return direct.Length == 1 || MatchesPortableFolderIdentity(discoveredPortableName, candidates[0])
+                    ? candidates[0] : null;
+            }
+            if (direct.Length == 1 && MatchesPortableFolderIdentity(discoveredPortableName, direct[0]))
+                return direct[0];
+            return null;
+        }
+
         // Do not guess between two binaries; the user can select the desired file.
         return candidates.Count == 1 ? candidates[0] : null;
+    }
+
+    private static bool MatchesPortableFolderIdentity(string appName, string file)
+    {
+        if (!Path.GetExtension(file).Equals(".exe", StringComparison.OrdinalIgnoreCase)) return false;
+        static string Key(string value) => new(value.Where(c => !char.IsWhiteSpace(c) && c is not ('-' or '_' or '.')).ToArray());
+        string app = Key(appName);
+        string executable = Key(Path.GetFileNameWithoutExtension(file));
+        if (app.Length < 3) return false;
+        return new[] { "", "x64", "win64", "portable", "portablex64", "x64portable" }
+            .Any(suffix => executable.Equals(app + suffix, StringComparison.OrdinalIgnoreCase));
     }
 
     // Stock setup filenames vary by version/vendor. These narrowly scoped aliases are

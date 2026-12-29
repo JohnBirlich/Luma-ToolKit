@@ -58,6 +58,35 @@ public sealed class UsbCatalogDiagnosticsTests : IDisposable
     }
 
     [Fact]
+    public void DiscoveredPortableCanBeExplicitlyBoundWithoutLaunchingOrChangingFiles()
+    {
+        var paths = Paths;
+        const string app = "Programs/Automation/Natro Macro/Portable/";
+        string start = Put(app + "START.bat", "echo fixture");
+        string helper = Put(app + "lib/AutoHotkey64.exe");
+        string other = Put("Programs/Automation/Other/Portable/START.bat", "echo other");
+        string otherVariant = Put("Programs/Automation/Natro Macro/Installer/START.bat", "echo other variant");
+        var service = new UsbCatalogDiagnostics(paths);
+        AppEntry entry = Assert.Single(ProgramsFolderCatalog.DiscoverUnregisteredFolders(paths.ProgramsDirectory,
+            [], paths.TryResolvePath, path => paths.ToPortablePath(path).Path), item => item.Name == "Natro Macro");
+        var row = Assert.Single(service.Scan([], false).Matches, item => item.Id == entry.Id);
+        Assert.Equal(UsbMatchState.NeedsSelection, row.State);
+        Assert.True(row.CanBind);
+        var candidate = Assert.Single(row.Candidates);
+        Assert.Equal(start, candidate.FullPath);
+        Assert.False(service.TryCreateBinding(entry, candidate with { FullPath = helper }, out _));
+        Assert.False(service.TryCreateBinding(entry, candidate with { FullPath = other }, out _));
+        Assert.False(service.TryCreateBinding(entry, candidate with { FullPath = otherVariant }, out _));
+        Assert.True(service.TryCreateBinding(entry, candidate, out var updated));
+        Assert.Equal("../Programs/Automation/Natro Macro/Portable/START.bat", updated!.MainExecutable);
+        Assert.Equal(start, new AppAvailabilityService(paths).Inspect(updated, false).ResolvedPrimaryExecutable);
+        Assert.Empty(entry.MainExecutable);
+        Assert.Equal("echo fixture", File.ReadAllText(start));
+        File.AppendAllText(start, "changed");
+        Assert.False(service.TryCreateBinding(entry, candidate, out _));
+    }
+
+    [Fact]
     public void ChangedOrAlreadyResolvedFileCannotBeRebound()
     {
         var app = Entry("example", "Diagnostics/Example/Installer/expected.exe");

@@ -55,6 +55,37 @@ public sealed class ThemeResourceDictionaryTests
             (string?)element.Attribute("Command") == "{Binding DataContext.VerifyAppFileCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"));
     }
 
+    [Theory]
+    [InlineData("CatalogPage", 2)]
+    [InlineData("BrowsersPage", 2)]
+    [InlineData("OverviewPage", 1)]
+    public void AppIconsUseThemeIndependentImageAndFallback(string page, int count)
+    {
+        var document = XDocument.Load(Path.Combine(RepoRoot, "src", "LumaToolKit", "Views", "Pages", page + ".xaml"));
+        var images = document.Descendants().Where(element => element.Name.LocalName == "Image" &&
+            (string?)element.Attribute("Source") == "{Binding Icon}").ToArray();
+        Assert.Equal(count, images.Length);
+        foreach (var image in images)
+        {
+            Assert.Equal("{Binding HasIcon, Converter={StaticResource BoolToVisibilityConverter}}", (string?)image.Attribute("Visibility"));
+            var fallback = Assert.Single(image.Parent!.Elements(), element => element.Name.LocalName == "Path");
+            Assert.Equal("{Binding HasIcon, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Invert}",
+                (string?)fallback.Attribute("Visibility"));
+        }
+    }
+
+    [Fact]
+    public void SavingSettingsWithoutStorageChangeResumesIconLoading()
+    {
+        string source = File.ReadAllText(Path.Combine(RepoRoot, "src", "LumaToolKit", "ViewModels", "MainViewModel.cs"));
+        int begin = source.IndexOf("private void OpenSettings()", StringComparison.Ordinal);
+        int end = source.IndexOf("private void OpenLogs()", StringComparison.Ordinal);
+        Assert.True(begin >= 0 && end > begin);
+        string settings = source[begin..end];
+        Assert.Contains("SyncSourcesLinkedCards();", settings, StringComparison.Ordinal);
+        Assert.Contains("StartAsyncIconLoading(restartVersions: false);", settings, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void LocalLaunch_NoMandatoryAuthorizationAndManifestUsesPerProcessElevation()
     {

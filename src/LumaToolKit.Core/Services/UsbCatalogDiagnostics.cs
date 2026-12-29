@@ -148,10 +148,11 @@ public sealed class UsbCatalogDiagnostics
             }
             UsbMatchState state = resolved is not null ? (Paths.Equals(literal, resolved) ? UsbMatchState.Exact : UsbMatchState.Resolved)
                 : candidates.Length > 0 ? UsbMatchState.NeedsSelection : UsbMatchState.Missing;
-            bool canBind = state == UsbMatchState.NeedsSelection && !IsDerived(entry) && string.IsNullOrWhiteSpace(entry.Sha256) && !incompleteApps.Contains(app);
+            bool canBind = state == UsbMatchState.NeedsSelection && string.IsNullOrWhiteSpace(entry.Sha256) && !incompleteApps.Contains(app);
             string? notice = entry.Id.Equals("office-pro-plus", StringComparison.OrdinalIgnoreCase) &&
                 filesByApp[app].Any(f => IsOfficeUpdate(f.FullPath))
                 ? "Пакет обновления Office/SP/KB не является полным установщиком Office; он исключён из кандидатов." : null;
+            if (canBind && IsDerived(entry)) notice = "Выбранный файл будет сохранён как постоянная карточка. Скрипты BAT/CMD могут выполнять команды Windows; выбирайте только доверенный файл.";
             matches.Add(new(entry.Id, entry.Name, configured, resolved, state, candidates, canBind, notice));
         }
         var duplicates = new List<UsbDuplicateGroup>();
@@ -192,7 +193,7 @@ public sealed class UsbCatalogDiagnostics
         updated = null;
         string root = Path.GetFullPath(_paths.ProgramsDirectory);
         string? literal = LiteralPath(entry.EffectiveExecutablePath);
-        if (literal is null || IsDerived(entry) || entry.ParsedProgramType == ProgramType.System ||
+        if (literal is null || entry.ParsedProgramType == ProgramType.System ||
             !string.IsNullOrWhiteSpace(entry.Sha256) || !IsCandidate(root, entry, literal, candidate.FullPath) ||
             !StillSameFile(candidate) || !IsUnlinkedPath(root)) return false;
         // Never replace a live primary through this missing-path workflow.
@@ -237,7 +238,13 @@ public sealed class UsbCatalogDiagnostics
     private static bool IsCandidate(string root, AppEntry entry, string literal, string candidate)
     {
         string? app = AppFolder(root, literal);
-        if (app is null || !Paths.Equals(app, AppFolder(root, candidate)) || !Executables.Contains(Path.GetExtension(candidate))) return false;
+        if (app is null || !Paths.Equals(app, AppFolder(root, candidate))) return false;
+        string extension = Path.GetExtension(candidate);
+        bool explicitlySelectableScript = IsDerived(entry) && entry.ParsedProgramType == ProgramType.Portable &&
+            (extension.Equals(".bat", StringComparison.OrdinalIgnoreCase) || extension.Equals(".cmd", StringComparison.OrdinalIgnoreCase));
+        if (!Executables.Contains(extension) && !explicitlySelectableScript) return false;
+        // A transient discovery may be promoted only from its own application folder.
+        if (IsDerived(entry) && !Paths.Equals(literal, app)) return false;
         if (entry.Id.Equals("office-pro-plus", StringComparison.OrdinalIgnoreCase) && IsOfficeUpdate(candidate)) return false;
         string stem = Path.GetFileNameWithoutExtension(candidate);
         if (stem.Equals("uninstall", StringComparison.OrdinalIgnoreCase) || stem.Equals("uninst", StringComparison.OrdinalIgnoreCase) ||

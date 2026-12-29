@@ -3891,6 +3891,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             ApplyActiveProfileState();
             SyncSourcesLinkedCards();
+            StartAsyncIconLoading(restartVersions: false);
         }
     }
 
