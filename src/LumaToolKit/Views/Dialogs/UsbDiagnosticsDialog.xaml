@@ -62,9 +62,17 @@
             </TabControl.Resources>
                 <TabItem Header="Сопоставление">
                     <Grid Margin="8">
-                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                         <TextBlock Text="Список содержит реальные карточки и найденные папки. Кандидаты ограничены папкой программы и типом хранения; выбор требует проверки вручную." TextWrapping="Wrap" Margin="0,0,0,6"/>
-                        <ListBox Grid.Row="1" x:Name="Matches" SelectionChanged="Match_Changed" Background="{DynamicResource BrushBgBase}" Foreground="{DynamicResource BrushTextPrimary}" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.CanContentScroll="True">
+                        <Grid Grid.Row="1" Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <TextBlock Text="Поиск:" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                            <TextBox Grid.Column="1" x:Name="MatchSearch" MinWidth="100" Padding="6,4" TextChanged="Filter_Changed"
+                                     Background="{DynamicResource BrushBgBase}" Foreground="{DynamicResource BrushTextPrimary}" AutomationProperties.Name="Поиск программы или пути"/>
+                            <CheckBox Grid.Column="2" x:Name="IssuesOnly" Content="Только проблемы" Checked="Filter_Changed" Unchecked="Filter_Changed"
+                                      VerticalAlignment="Center" Margin="10,0,0,0" Foreground="{DynamicResource BrushTextPrimary}"/>
+                        </Grid>
+                        <ListBox Grid.Row="2" x:Name="Matches" AutomationProperties.Name="Результаты сопоставления" SelectionChanged="Match_Changed" Background="{DynamicResource BrushBgBase}" Foreground="{DynamicResource BrushTextPrimary}" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.CanContentScroll="True">
                             <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem"><Setter Property="HorizontalContentAlignment" Value="Stretch"/></Style></ListBox.ItemContainerStyle>
                             <ListBox.ItemTemplate><DataTemplate>
                                 <Grid Margin="6,4"><Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="1.4*"/><ColumnDefinition Width="3*"/></Grid.ColumnDefinitions>
@@ -74,7 +82,8 @@
                                 </Grid>
                             </DataTemplate></ListBox.ItemTemplate>
                         </ListBox>
-                        <StackPanel Grid.Row="2" Margin="0,8,0,0">
+                        <StackPanel Grid.Row="3" Margin="0,8,0,0">
+                            <TextBlock x:Name="MatchCount" Foreground="{DynamicResource BrushTextMuted}" Margin="0,0,0,4"/>
                             <TextBlock x:Name="SelectedDetails" TextWrapping="Wrap" Margin="0,0,0,6"/>
                             <ComboBox x:Name="Candidates" Style="{StaticResource ModernComboBoxStyle}" DisplayMemberPath="RelativePath" SelectionChanged="Candidate_Changed" AutomationProperties.Name="Кандидат на привязку"/>
                             <TextBlock Text="Совпадение имени или хеша не доказывает версию или назначение установщика. Файлы не переименовываются и не запускаются." TextWrapping="Wrap" Foreground="{DynamicResource BrushTextMuted}" Margin="0,5"/>

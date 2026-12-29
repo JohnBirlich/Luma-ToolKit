@@ -168,5 +168,22 @@ public sealed class UsbCatalogDiagnosticsTests : IDisposable
         Assert.Equal(0, result.FileCount);
     }
 
+    [Fact]
+    public void FilterFindsVersionedCandidatesAndDoesNotHideMissingEntries()
+    {
+        var rows = new UsbMatchRow[]
+        {
+            new("ld9", "LDPlayer 9", "Emulators/LDPlayer9", "9.exe", UsbMatchState.Resolved, [], false),
+            new("ld14", "LDPlayer 14", "Emulators/LDPlayer14", null, UsbMatchState.NeedsSelection,
+                [new("path", "Emulators/LDPlayer14/Installer/version14.exe", 1, DateTime.UnixEpoch)], true),
+            new("office", "Office", "Productivity/Office/setup.exe", null, UsbMatchState.Missing, [], false)
+        };
+        Assert.Equal(new[] { "ld14", "office" }, UsbMatchFilter.Apply(rows, " ", true).Select(row => row.Id));
+        Assert.Equal("ld14", Assert.Single(UsbMatchFilter.Apply(rows, " VERSION14.EXE ", false)).Id);
+        Assert.Empty(UsbMatchFilter.Apply(rows, "LDPlayer 9", true));
+        Assert.Equal("ld9", Assert.Single(UsbMatchFilter.Apply(rows, "9.exe", false)).Id);
+        Assert.Equal(3, UsbMatchFilter.Apply(rows, null, false).Count);
+    }
+
     public void Dispose() { if (Directory.Exists(_root)) Directory.Delete(_root, true); }
 }

@@ -15,6 +15,7 @@ public partial class UsbDiagnosticsDialog : Window
     private CancellationTokenSource? _scan;
     private bool _closed;
     private bool _ready;
+    private IReadOnlyList<UsbMatchRow> _rows = [];
     public (string Id, UsbFileCandidate File)? Selection { get; private set; }
 
     public UsbDiagnosticsDialog(UsbCatalogDiagnostics diagnostics, IReadOnlyList<AppEntry> entries)
@@ -39,7 +40,8 @@ public partial class UsbDiagnosticsDialog : Window
         _ready = false;
         ScanButton.IsEnabled = HashButton.IsEnabled = BindButton.IsEnabled = false;
         StopButton.IsEnabled = true;
-        Matches.ItemsSource = null;
+        _rows = [];
+        ApplyFilter();
         Candidates.ItemsSource = null;
         SelectedDetails.Text = string.Empty;
         Report.Text = string.Empty;
@@ -47,9 +49,11 @@ public partial class UsbDiagnosticsDialog : Window
         try
         {
             var result = await Task.Run(() => _diagnostics.Scan(_entries, deep, cts.Token), cts.Token);
-            if (_closed || cts.IsCancellationRequested) return;
+            if (_closed) return;
+            cts.Token.ThrowIfCancellationRequested();
             _ready = true;
-            Matches.ItemsSource = result.Matches.OrderBy(m => m.State == UsbMatchState.NeedsSelection ? 0 : m.State == UsbMatchState.Missing ? 1 : 2).ThenBy(m => m.Name).ToArray();
+            _rows = result.Matches;
+            ApplyFilter();
             Status.Text = $"{result.ProgramsRoot} | {result.FileCount} файлов, {result.DirectoryCount} папок, {ByteSizeFormatter.Format(result.Bytes)} | " +
                 $"Точные: {result.Matches.Count(m => m.State == UsbMatchState.Exact)}, найдены другим путём: {result.Matches.Count(m => m.State == UsbMatchState.Resolved)}, требуют проверки: {result.Matches.Count(m => m.State is UsbMatchState.NeedsSelection or UsbMatchState.Missing)}";
             var sb = new StringBuilder();
@@ -83,11 +87,22 @@ public partial class UsbDiagnosticsDialog : Window
             if (!_closed) { ScanButton.IsEnabled = HashButton.IsEnabled = true; StopButton.IsEnabled = false; }
         }
     }
+    private void Filter_Changed(object sender, RoutedEventArgs e) => ApplyFilter();
+    private void ApplyFilter()
+    {
+        if (Matches is null || MatchSearch is null || IssuesOnly is null || MatchCount is null) return;
+        var selectedId = (Matches.SelectedItem as UsbMatchRow)?.Id;
+        var filtered = UsbMatchFilter.Apply(_rows, MatchSearch.Text, IssuesOnly.IsChecked == true);
+        Matches.ItemsSource = filtered;
+        Matches.SelectedItem = filtered.FirstOrDefault(row => row.Id == selectedId);
+        MatchCount.Text = $"Показано: {filtered.Count} из {_rows.Count}";
+        UpdateBind();
+    }
     private void Match_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (Candidates is null || SelectedDetails is null) return;
         var row = Matches.SelectedItem as UsbMatchRow;
-        SelectedDetails.Text = row is null ? string.Empty : $"Фактический путь: {row.Resolved ?? "не найден"}\nКандидатов: {row.Candidates.Count}. " + (row.CanBind ? "Выберите файл вручную." : "Изменение не требуется или недоступно в этом режиме.");
+        SelectedDetails.Text = row is null ? string.Empty : $"Путь в каталоге: {row.Configured}\nФактический путь: {row.Resolved ?? "не найден"}\nКандидатов: {row.Candidates.Count}. " + (row.CanBind ? "Выберите файл вручную." : "Изменение не требуется или недоступно в этом режиме.");
         if (!string.IsNullOrWhiteSpace(row?.Notice)) SelectedDetails.Text += "\n" + row.Notice;
         Candidates.ItemsSource = row?.Candidates;
         Candidates.SelectedIndex = -1;

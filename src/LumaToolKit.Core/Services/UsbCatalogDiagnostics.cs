@@ -15,6 +15,20 @@ public sealed record UsbMatchRow(string Id, string Name, string Configured, stri
         UsbMatchState.OutsideLibrary => "Вне Programs", _ => "Системная программа"
     };
 }
+public static class UsbMatchFilter
+{
+    public static IReadOnlyList<UsbMatchRow> Apply(IEnumerable<UsbMatchRow> rows, string? query, bool issuesOnly)
+    {
+        string term = (query ?? string.Empty).Trim();
+        bool Contains(string? value) => value?.Contains(term, StringComparison.OrdinalIgnoreCase) == true;
+        return rows.Where(row => (!issuesOnly || row.State is UsbMatchState.NeedsSelection or UsbMatchState.Missing)
+                && (term.Length == 0 || Contains(row.Name) || Contains(row.Configured) || Contains(row.Resolved)
+                    || row.Candidates.Any(candidate => Contains(candidate.RelativePath))))
+            .OrderBy(row => row.State == UsbMatchState.NeedsSelection ? 0 : row.State == UsbMatchState.Missing ? 1 : 2)
+            .ThenBy(row => row.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
+    }
+}
+
 public sealed record UsbDuplicateGroup(string Sha256, long Bytes, IReadOnlyList<string> Paths);
 public sealed record UsbDiagnosticReport(string ProgramsRoot, int FileCount, int DirectoryCount, long Bytes,
     IReadOnlyList<UsbMatchRow> Matches, IReadOnlyList<string> EmptyAppFolders, IReadOnlyList<string> EmptyVariantFolders, IReadOnlyList<string> MissingFolders,
