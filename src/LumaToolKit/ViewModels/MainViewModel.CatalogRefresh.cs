@@ -223,8 +223,9 @@ public sealed partial class MainViewModel
             if (ActiveSection is AppSection.VcRuntimes or AppSection.Overview) RefreshVcRuntimes();
             if (ActiveSection is AppSection.Scripts or AppSection.Overview) RefreshScripts();
             if (ActiveSection == AppSection.Tweaker) RefreshTweaker();
-            if (reloadIcons) StartAsyncIconLoading();
-            else StartDeferredVersionLoading();
+            // Refresh cancels the previous worker, even for metadata-only rescans.
+            // Resume it for all new/unloaded cards; already loaded icons are retained.
+            StartAsyncIconLoading();
 
             if (showToast)
                 ShowToast($"Обновлено: {ProfileAvailableCount} из {ProfileTotalCount} доступно ({ActiveProfileShortLabel}).", "#10B981");
@@ -384,29 +385,55 @@ public sealed partial class MainViewModel
         return prioritized.Concat(_allCards).Distinct();
     }
 
-    private void StartAsyncIconLoading()
+    private void StartAsyncIconLoading(bool restartVersions = true)
     {
-        _iconLoadCts?.Cancel();
-        _iconLoadCts?.Dispose();
         if (_disposed) return;
-        var cts = new CancellationTokenSource();
-        _iconLoadCts = cts;
-        CancellationToken token = cts.Token;
-        AppCardViewModel[] cards = PrioritizedCards().ToArray();
-        _ = LoadIconsAsync(cards, token);
-        StartDeferredVersionLoading();
+        // Keep one reader alive across navigation/search; recompute priorities at each item.
+        if (_iconLoadCts is null)
+        {
+            var cts = new CancellationTokenSource();
+            _iconLoadCts = cts;
+            _ = LoadIconsAsync(cts);
+        }
+        if (restartVersions) StartDeferredVersionLoading();
     }
 
-    private async Task LoadIconsAsync(AppCardViewModel[] cards, CancellationToken token)
+    private async Task LoadIconsAsync(CancellationTokenSource cts)
     {
-        // A single USB reader avoids random read contention; the visible view is first.
-        foreach (AppCardViewModel card in cards)
+        var token = cts.Token;
+        var attempted = new HashSet<(AppCardViewModel Card, long Revision)>();
+        var sw = Stopwatch.StartNew();
+        int loaded = 0, missing = 0;
+        try
         {
-            if (token.IsCancellationRequested) return;
-            if (card.HasIcon || !card.IsAvailable) continue;
-            try { await card.LoadIconAsync(_iconExtractor, token); }
-            catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
-            catch (Exception) { /* Icon failures leave the category placeholder visible. */ }
+            while (!token.IsCancellationRequested && !_disposed)
+            {
+                var card = PrioritizedCards().FirstOrDefault(c =>
+                    !c.HasIcon && c.HasIconCandidate && attempted.Add((c, c.IconRevision)));
+                if (card is null) break;
+                try
+                {
+                    await card.LoadIconAsync(_iconExtractor, token);
+                    if (card.HasIcon) loaded++; else missing++;
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+                catch (Exception ex)
+                {
+                    missing++;
+                    _logger.Warn("Catalog", $"Не удалось прочитать иконку «{card.Name}»: {ex.Message}");
+                }
+                await Dispatcher.Yield(DispatcherPriority.Background);
+            }
+            if (!token.IsCancellationRequested && !_disposed)
+                _logger.Info("Performance", $"Icons ready in {sw.ElapsedMilliseconds} ms (loaded: {loaded}; no embedded icon: {missing}; total with icons: {_allCards.Count(c => c.HasIcon)}/{_allCards.Count}).");
+        }
+        finally
+        {
+            if (ReferenceEquals(_iconLoadCts, cts))
+            {
+                _iconLoadCts = null;
+                cts.Dispose();
+            }
         }
     }
 
@@ -463,7 +490,7 @@ public sealed partial class MainViewModel
         _searchFilterTimer?.Stop();
         if (_disposed) return;
         ApplyCatalogFilter();
-        if (!IsRefreshing) StartAsyncIconLoading();
+        if (!IsRefreshing) StartAsyncIconLoading(restartVersions: false);
     }
 
     private bool TryEnsureAppFolder(AppEntry entry, out List<string> createdFolders)

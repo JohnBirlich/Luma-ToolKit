@@ -6,6 +6,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using LumaToolKit.Native;
+using LumaToolKit.Core.Services;
 
 namespace LumaToolKit.Services;
 
@@ -24,7 +25,7 @@ public sealed class IconExtractorService : IIconExtractorService
         int preferredSize = 48,
         CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(fullExePath))
+        if (!AppIconCandidates.IsSupported(fullExePath))
         {
             return null;
         }
@@ -35,7 +36,7 @@ public sealed class IconExtractorService : IIconExtractorService
         {
             try
             {
-                var file = new FileInfo(fullExePath);
+                var file = new FileInfo(fullExePath!);
                 return file.Exists ? $"{generation}|{fullExePath}|{preferredSize}|{file.Length}|{file.LastWriteTimeUtc.Ticks}" : null;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
@@ -58,7 +59,7 @@ public sealed class IconExtractorService : IIconExtractorService
             }
 
             ImageSource? extracted = await Task.Run(
-                () => ExtractInternal(fullExePath, preferredSize),
+                () => ExtractInternal(fullExePath!, preferredSize),
                 cancellationToken).ConfigureAwait(false);
 
             if (extracted is not null && !cancellationToken.IsCancellationRequested &&
@@ -90,6 +91,9 @@ public sealed class IconExtractorService : IIconExtractorService
         {
             return null;
         }
+
+        if (Path.GetExtension(fullExePath).Equals(".msi", StringComparison.OrdinalIgnoreCase))
+            return ExtractMsiIcon(fullExePath, preferredSize);
 
         IntPtr hIcon = TryPrivateExtract(fullExePath, preferredSize);
 
@@ -125,6 +129,30 @@ public sealed class IconExtractorService : IIconExtractorService
         finally
         {
             NativeMethods.DestroyIcon(hIcon);
+        }
+    }
+
+    private static ImageSource? ExtractMsiIcon(string path, int preferredSize)
+    {
+        try
+        {
+            byte[]? bytes = MsiProductIconReader.Read(path);
+            // Only decode a genuine ICO container; never load embedded executables.
+            if (bytes is null || bytes.Length < 6 || bytes[0] != 0 || bytes[1] != 0 ||
+                bytes[2] != 1 || bytes[3] != 0) return null;
+            using var stream = new MemoryStream(bytes, writable: false);
+            var decoder = new IconBitmapDecoder(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+            var frame = decoder.Frames
+                .Where(f => f.PixelWidth <= 256 && f.PixelHeight <= 256)
+                .OrderBy(f => Math.Abs(f.PixelWidth - preferredSize)).FirstOrDefault();
+            if (frame is null) return null;
+            frame.Freeze();
+            return frame;
+        }
+        catch (Exception)
+        {
+            // Missing/unsupported/corrupt icon data must not prevent catalog loading.
+            return null;
         }
     }
 

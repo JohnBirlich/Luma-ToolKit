@@ -284,6 +284,8 @@ public sealed class AppCardViewModel : ObservableObject
     }
 
     public bool HasIcon => Icon is not null;
+    internal long IconRevision => _snapshotRevision;
+    internal bool HasIconCandidate => AppIconCandidates.GetPaths(_snapshot).Count != 0;
 
     public string LaunchButtonTooltip
     {
@@ -365,7 +367,8 @@ public sealed class AppCardViewModel : ObservableObject
     {
         bool identityChanged = !string.Equals(_snapshot.ResolvedPrimaryExecutable, snapshot.ResolvedPrimaryExecutable, StringComparison.OrdinalIgnoreCase)
             || !string.Equals(_snapshot.InstalledExecutablePath, snapshot.InstalledExecutablePath, StringComparison.OrdinalIgnoreCase)
-            || _snapshot.PrimaryFileSizeBytes != snapshot.PrimaryFileSizeBytes;
+            || _snapshot.PrimaryFileSizeBytes != snapshot.PrimaryFileSizeBytes
+            || !AppIconCandidates.GetPaths(_snapshot).SequenceEqual(AppIconCandidates.GetPaths(snapshot), StringComparer.OrdinalIgnoreCase);
         _snapshot = snapshot;
         _snapshotRevision++;
         _hasLoadedVersions = false;
@@ -377,7 +380,7 @@ public sealed class AppCardViewModel : ObservableObject
         Entry.State = _snapshot.State.ToString();
         SyncPackageExecutables();
 
-        if (!IsAvailable)
+        if (!HasIconCandidate)
         {
             Icon = null;
         }
@@ -530,13 +533,14 @@ public sealed class AppCardViewModel : ObservableObject
     public async Task LoadIconAsync(IIconExtractorService iconExtractor, CancellationToken cancellationToken)
     {
         long revision = _snapshotRevision;
-        string? iconSource = ResolvedPath ?? InstalledExecutablePath;
+        var iconSources = AppIconCandidates.GetPaths(_snapshot);
         ImageSource? extracted = null;
-        if (!string.IsNullOrEmpty(iconSource) &&
-            Path.GetExtension(iconSource).Equals(".exe", StringComparison.OrdinalIgnoreCase))
+        foreach (string iconSource in iconSources)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             extracted = await iconExtractor.ExtractIconAsync(iconSource, preferredSize: 48, cancellationToken)
                 .ConfigureAwait(false);
+            if (extracted is not null) break;
         }
 
         if (cancellationToken.IsCancellationRequested) return;

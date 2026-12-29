@@ -3,12 +3,12 @@ using System.Windows.Media;
 namespace LumaToolKit.Services;
 
 /// <summary>
-/// Extracts original high-resolution Windows icons from EXE files using built-in Win32 APIs.
+/// Extracts original high-resolution Windows icons from EXE files and MSI product icon resources using built-in Win32 APIs.
 /// </summary>
 public interface IIconExtractorService
 {
     /// <summary>
-    /// Asynchronously extracts (or retrieves from cache) a frozen WPF ImageSource for the given EXE path.
+    /// Asynchronously extracts (or retrieves from cache) a frozen WPF ImageSource for the given EXE or MSI path.
     /// Returns null if the file is missing or contains no extractable icon.
     /// </summary>
     Task<ImageSource?> ExtractIconAsync(string? fullExePath, int preferredSize = 48, CancellationToken cancellationToken = default);
