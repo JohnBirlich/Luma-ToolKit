@@ -54,6 +54,7 @@ public static class OnlineCatalogPersistence
                 File.Delete(sourcesPath);
             else
                 AtomicFileWriter.WriteAllBytes(sourcesPath, originalSources);
+            if (sourcesService is SourcesService restored) restored.ForgetAfterRollback();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
         {

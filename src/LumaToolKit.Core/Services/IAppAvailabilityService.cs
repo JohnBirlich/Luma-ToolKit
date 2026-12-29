@@ -13,5 +13,6 @@ namespace LumaToolKit.Core.Services;
 public interface IAppAvailabilityService
 {
     AppAvailabilitySnapshot Inspect(AppEntry entry);
+    AppAvailabilitySnapshot Inspect(AppEntry entry, bool includeFileVersion) => Inspect(entry);
     Version? TryReadFileVersion(string filePath);
 }

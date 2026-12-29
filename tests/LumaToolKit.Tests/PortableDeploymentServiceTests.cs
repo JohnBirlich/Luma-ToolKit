@@ -104,6 +104,96 @@ public sealed class PortableDeploymentServiceTests : IDisposable
         Assert.False(missing.IsSuccess);
     }
 
+    [Fact]
+    public void Deploy_RejectsDestinationInsideSourceAndReportsProgressForNewCopy()
+    {
+        string source = Path.Combine(_root, "Portable");
+        Directory.CreateDirectory(source);
+        File.WriteAllBytes(Path.Combine(source, "App.exe"), new byte[128]);
+        File.WriteAllBytes(Path.Combine(source, "Data.bin"), new byte[256]);
+        var inside = PortableDeploymentService.Deploy(source, Path.Combine(source, "Desktop"), "App");
+        Assert.False(inside.IsSuccess);
+        Assert.False(Directory.Exists(Path.Combine(source, "Desktop")));
+
+        var progress = new List<PortableDeploymentProgress>();
+        var copied = PortableDeploymentService.Deploy(source, Path.Combine(_root, "Desktop"), "App", new SyncProgress(progress));
+        Assert.True(copied.IsSuccess, copied.Message);
+        Assert.Equal(0L, progress.First().CopiedBytes);
+        Assert.Equal(384L, progress.Last().CopiedBytes);
+        Assert.Equal(384L, progress.Last().TotalBytes);
+        Assert.Equal(2, progress.Last().CopiedFiles);
+    }
+
+    [Fact]
+    public void Deploy_FailsBeforeCreatingDestinationWhenInsufficientSpace()
+    {
+        string source = Path.Combine(_root, "Portable");
+        string desktop = Path.Combine(_root, "Desktop");
+        Directory.CreateDirectory(source);
+        File.WriteAllBytes(Path.Combine(source, "App.exe"), new byte[128]);
+        var result = PortableDeploymentService.DeployCore(source, desktop, "App", null,
+            CancellationToken.None, _ => 127);
+        Assert.False(result.IsSuccess);
+        Assert.Contains("free space", result.Message);
+        Assert.False(Directory.Exists(desktop));
+        Assert.Equal(128, new FileInfo(Path.Combine(source, "App.exe")).Length);
+    }
+
+    [Fact]
+    public void Deploy_CancelsMidLargeFileAndRemovesOnlyOwnStaging()
+    {
+        string source = Path.Combine(_root, "Portable");
+        string desktop = Path.Combine(_root, "Desktop");
+        Directory.CreateDirectory(source);
+        Directory.CreateDirectory(Path.Combine(desktop, "App"));
+        File.WriteAllText(Path.Combine(desktop, "App", "keep.txt"), "keep");
+        File.WriteAllBytes(Path.Combine(source, "App.exe"), new byte[3 * 1024 * 1024]);
+        using var cts = new CancellationTokenSource();
+        var progress = new CallbackProgress(p =>
+        {
+            if (p.CopiedBytes > 0 && p.CopiedFiles == 0) cts.Cancel();
+        });
+        var result = PortableDeploymentService.DeployCore(source, desktop, "App", progress, cts.Token, _ => long.MaxValue);
+        Assert.True(cts.IsCancellationRequested);
+        Assert.False(result.IsSuccess);
+        Assert.Equal("keep", File.ReadAllText(Path.Combine(desktop, "App", "keep.txt")));
+        Assert.Single(Directory.GetDirectories(desktop));
+        Assert.Equal(3 * 1024 * 1024, new FileInfo(Path.Combine(source, "App.exe")).Length);
+    }
+
+    [Fact]
+    public void Deploy_RejectsLinkedChildInsteadOfPublishingIncompletePortableTree()
+    {
+        string source = Path.Combine(_root, "Portable");
+        string desktop = Path.Combine(_root, "Desktop");
+        string foreign = Path.Combine(_root, "Foreign");
+        Directory.CreateDirectory(source);
+        Directory.CreateDirectory(foreign);
+        File.WriteAllText(Path.Combine(foreign, "secret.txt"), "not part of portable app");
+        File.WriteAllText(Path.Combine(source, "App.exe"), "app");
+        string link = Path.Combine(source, "data-link");
+        try { Directory.CreateSymbolicLink(link, foreign); }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or PlatformNotSupportedException) { return; }
+        try
+        {
+            var result = PortableDeploymentService.Deploy(source, desktop, "App");
+            Assert.False(result.IsSuccess);
+            Assert.False(Directory.Exists(desktop));
+            Assert.Equal("not part of portable app", File.ReadAllText(Path.Combine(foreign, "secret.txt")));
+        }
+        finally { Directory.Delete(link); }
+    }
+
+    private sealed class CallbackProgress(Action<PortableDeploymentProgress> callback) : IProgress<PortableDeploymentProgress>
+    {
+        public void Report(PortableDeploymentProgress value) => callback(value);
+    }
+
+    private sealed class SyncProgress(List<PortableDeploymentProgress> items) : IProgress<PortableDeploymentProgress>
+    {
+        public void Report(PortableDeploymentProgress value) => items.Add(value);
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true);

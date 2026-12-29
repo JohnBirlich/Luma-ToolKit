@@ -562,35 +562,6 @@
       ]
     },
     {
-      "id": "happ-setup",
-      "name": "Happ",
-      "description": "Установщик Happ Desktop x64 для продвинутой сетевой настройки.",
-      "category": "Network",
-      "profiles": [
-        "Advanced"
-      ],
-      "programType": "Installer",
-      "path": "../Programs/Network/Happ-Setup/Installer/setup-Happ.x64.exe",
-      "mainExecutable": "../Programs/Network/Happ-Setup/Installer/setup-Happ.x64.exe",
-      "additionalExecutables": [],
-      "arguments": "",
-      "silentArguments": "",
-      "supportsSilentInstall": false,
-      "workingDirectory": "",
-      "runAsAdmin": false,
-      "sourceId": "happ-setup",
-      "architecture": "x64",
-      "sha256": "",
-      "state": "Unknown",
-      "isBrowser": false,
-      "isRuntime": false,
-      "isRecommended": false,
-      "installedDetectPaths": [
-        "%ProgramFiles%/Happ/Happ.exe",
-        "%LocalAppData%/Programs/Happ/Happ.exe"
-      ]
-    },
-    {
       "id": "adb-appcontrol",
       "name": "ADB AppControl",
       "description": "Менеджер приложений Android для Windows через ADB.",
@@ -598,10 +569,17 @@
       "profiles": [
         "Advanced"
       ],
-      "programType": "Portable",
+      "programType": "Installer",
       "path": "../Programs/AndroidTools/ADB AppControl/Installer/ADBAppControl.exe",
       "mainExecutable": "../Programs/AndroidTools/ADB AppControl/Installer/ADBAppControl.exe",
       "additionalExecutables": [],
+      "variants": [
+        {
+          "programType": "Portable",
+          "path": "../Programs/AndroidTools/ADB AppControl/Portable/ADBAppControl.exe",
+          "mainExecutable": "../Programs/AndroidTools/ADB AppControl/Portable/ADBAppControl.exe"
+        }
+      ],
       "arguments": "",
       "silentArguments": "",
       "supportsSilentInstall": false,
@@ -875,13 +853,13 @@
       "id": "validrive",
       "name": "ValiDrive",
       "description": "Быстрая проверка USB-флешек на поддельный объём (GRC).",
-      "category": "Storage",
+      "category": "Diagnostics",
       "profiles": [
         "Advanced"
       ],
       "programType": "Portable",
-      "path": "../Programs/Storage/ValiDrive/Portable/ValiDrive.exe",
-      "mainExecutable": "../Programs/Storage/ValiDrive/Portable/ValiDrive.exe",
+      "path": "../Programs/Diagnostics/ValiDrive/Portable/ValiDrive.exe",
+      "mainExecutable": "../Programs/Diagnostics/ValiDrive/Portable/ValiDrive.exe",
       "additionalExecutables": [],
       "arguments": "",
       "silentArguments": "",
@@ -901,13 +879,13 @@
       "id": "h2testw",
       "name": "H2testw",
       "description": "Полная проверка реального объёма и битых блоков USB/SD-накопителей.",
-      "category": "Storage",
+      "category": "Diagnostics",
       "profiles": [
         "Advanced"
       ],
       "programType": "Portable",
-      "path": "../Programs/Storage/H2testw/Portable/h2testw.exe",
-      "mainExecutable": "../Programs/Storage/H2testw/Portable/h2testw.exe",
+      "path": "../Programs/Diagnostics/H2testw/Portable/h2testw.exe",
+      "mainExecutable": "../Programs/Diagnostics/H2testw/Portable/h2testw.exe",
       "additionalExecutables": [],
       "arguments": "",
       "silentArguments": "",
@@ -1210,8 +1188,8 @@
         "Advanced"
       ],
       "programType": "Installer",
-      "path": "../Programs/Virtualization/Oracle VirtualBox/Installer/VirtualBox-win.exe",
-      "mainExecutable": "../Programs/Virtualization/Oracle VirtualBox/Installer/VirtualBox-win.exe",
+      "path": "../Programs/Virtualization/OracleVirtualBox/Installer/VirtualBox-win.exe",
+      "mainExecutable": "../Programs/Virtualization/OracleVirtualBox/Installer/VirtualBox-win.exe",
       "additionalExecutables": [],
       "arguments": "",
       "silentArguments": "--silent",
@@ -1231,13 +1209,13 @@
       "id": "victoria",
       "name": "Victoria",
       "description": "Диагностика, тестирование поверхности, S.M.A.R.T. и обслуживание HDD/SSD/NVMe накопителей.",
-      "category": "Storage",
+      "category": "Diagnostics",
       "profiles": [
         "Advanced"
       ],
       "programType": "Portable",
-      "path": "../Programs/Storage/Victoria/Portable/Victoria.exe",
-      "mainExecutable": "../Programs/Storage/Victoria/Portable/Victoria.exe",
+      "path": "../Programs/Diagnostics/Victoria/Portable/Victoria.exe",
+      "mainExecutable": "../Programs/Diagnostics/Victoria/Portable/Victoria.exe",
       "additionalExecutables": [],
       "arguments": "",
       "silentArguments": "",
@@ -1283,13 +1261,13 @@
       "id": "occt",
       "name": "OCCT",
       "description": "Комплексный стресс-тест CPU, GPU, VRAM, RAM и блока питания с мониторингом ошибок (OCCT Personal).",
-      "category": "Benchmarks",
+      "category": "Diagnostics",
       "profiles": [
         "Advanced"
       ],
-      "programType": "Installer",
-      "path": "../Programs/Benchmarks/OCCT/Installer/OCCT.exe",
-      "mainExecutable": "../Programs/Benchmarks/OCCT/Installer/OCCT.exe",
+      "programType": "Portable",
+      "path": "../Programs/Diagnostics/OCCT/OCCT.exe",
+      "mainExecutable": "../Programs/Diagnostics/OCCT/OCCT.exe",
       "additionalExecutables": [],
       "arguments": "",
       "silentArguments": "",

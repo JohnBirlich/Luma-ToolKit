@@ -95,8 +95,26 @@ public sealed class DialogService : IDialogService
         string cancelText = "Отмена",
         bool isDanger = false)
     {
-        // Confirmations disabled by user request.
-        return true;
+        // Keep ordinary confirmations disabled as requested, but never silently approve
+        // a critical security, overwrite or destructive/system mutation decision.
+        if (!isDanger) return true;
+        var dialog = new ConfirmDialog(LocalizationService.Translate(title), LocalizationService.Translate(message),
+            string.IsNullOrWhiteSpace(detail) ? detail : LocalizationService.Translate(detail),
+            LocalizationService.Translate(confirmText), LocalizationService.Translate(cancelText), isDanger: true);
+        AttachOwner(dialog);
+        return dialog.ShowDialog() == true;
+    }
+
+    public PortableLaunchChoice ChoosePortableLaunch(string appName, string sourcePath, string? previousCopy)
+    {
+        string detail = $"USB: {sourcePath}";
+        if (!string.IsNullOrEmpty(previousCopy))
+            detail += $"\n\nПредыдущая копия этой сессии: {previousCopy}\nЕё содержимое может отличаться от файлов на USB.";
+        var dialog = new ConfirmDialog("Запуск Portable", $"Как запустить «{appName}»?", detail,
+            "Новая копия", "Отмена", isDanger: false);
+        dialog.ConfigurePortableLaunchChoice(hasPreviousCopy: !string.IsNullOrWhiteSpace(previousCopy));
+        AttachOwner(dialog);
+        return dialog.ShowDialog() == true ? dialog.PortableChoice : PortableLaunchChoice.Cancel;
     }
 
     public void ShowMessage(string title, string message, string? detail = null, DialogTone tone = DialogTone.Info)

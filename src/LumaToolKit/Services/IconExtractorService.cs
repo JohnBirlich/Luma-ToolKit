@@ -17,6 +17,7 @@ public sealed class IconExtractorService : IIconExtractorService
 {
     private readonly ConcurrentDictionary<string, ImageSource?> _cache = new(StringComparer.OrdinalIgnoreCase);
     private readonly SemaphoreSlim _ioGate = new(4, 4);
+    private long _cacheGeneration;
 
     public async Task<ImageSource?> ExtractIconAsync(
         string? fullExePath,
@@ -28,7 +29,21 @@ public sealed class IconExtractorService : IIconExtractorService
             return null;
         }
 
-        string cacheKey = $"{fullExePath}|{preferredSize}";
+        long generation = Interlocked.Read(ref _cacheGeneration);
+        // Path alone is not a valid key after a USB swap or a downloaded replacement.
+        string? cacheKey = await Task.Run(() =>
+        {
+            try
+            {
+                var file = new FileInfo(fullExePath);
+                return file.Exists ? $"{generation}|{fullExePath}|{preferredSize}|{file.Length}|{file.LastWriteTimeUtc.Ticks}" : null;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                return null;
+            }
+        }, cancellationToken).ConfigureAwait(false);
+        if (cacheKey is null) return null;
         if (_cache.TryGetValue(cacheKey, out var cached))
         {
             return cached;
@@ -46,7 +61,11 @@ public sealed class IconExtractorService : IIconExtractorService
                 () => ExtractInternal(fullExePath, preferredSize),
                 cancellationToken).ConfigureAwait(false);
 
-            _cache[cacheKey] = extracted;
+            if (extracted is not null && !cancellationToken.IsCancellationRequested &&
+                generation == Interlocked.Read(ref _cacheGeneration))
+            {
+                _cache[cacheKey] = extracted;
+            }
             return extracted;
         }
         catch (OperationCanceledException)
@@ -59,7 +78,11 @@ public sealed class IconExtractorService : IIconExtractorService
         }
     }
 
-    public void ClearCache() => _cache.Clear();
+    public void ClearCache()
+    {
+        Interlocked.Increment(ref _cacheGeneration);
+        _cache.Clear();
+    }
 
     private static ImageSource? ExtractInternal(string fullExePath, int preferredSize)
     {

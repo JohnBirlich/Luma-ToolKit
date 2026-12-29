@@ -27,7 +27,9 @@ public sealed class AppAvailabilityService : IAppAvailabilityService
         _paths = paths;
     }
 
-    public AppAvailabilitySnapshot Inspect(AppEntry entry)
+    public AppAvailabilitySnapshot Inspect(AppEntry entry) => Inspect(entry, includeFileVersion: true);
+
+    public AppAvailabilitySnapshot Inspect(AppEntry entry, bool includeFileVersion)
     {
         ArgumentNullException.ThrowIfNull(entry);
 
@@ -36,7 +38,7 @@ public sealed class AppAvailabilityService : IAppAvailabilityService
         // 1. Probe read-only Windows installed paths (for Browsers, Installers, and System apps like Edge).
         string? installedExe = FindInstalledWindowsExecutable(entry);
         bool isInstalled = installedExe is not null;
-        Version? installedVer = isInstalled ? TryReadFileVersion(installedExe!) : null;
+        Version? installedVer = isInstalled && includeFileVersion ? TryReadFileVersion(installedExe!) : null;
         string? installedVerText = installedVer?.ToString();
 
         // System built-in Windows entry (e.g. Microsoft Edge)
@@ -51,7 +53,7 @@ public sealed class AppAvailabilityService : IAppAvailabilityService
 
             bool available = targetSys is not null && File.Exists(targetSys);
             long size = available ? SafeFileLength(targetSys!) : 0;
-            Version? sysVer = available ? TryReadFileVersion(targetSys!) : null;
+            Version? sysVer = available && includeFileVersion ? (targetSys == installedExe ? installedVer : TryReadFileVersion(targetSys!)) : null;
 
             return new AppAvailabilitySnapshot(
                 State: available ? ProgramState.SystemAvailable : ProgramState.SystemMissing,
@@ -86,6 +88,18 @@ public sealed class AppAvailabilityService : IAppAvailabilityService
         bool isPortablePath = _paths.IsOnSameDrive(resolvedMainExe ?? resolvedPath);
 
         string? programFolder = DetermineProgramFolder(resolvedPath, resolvedMainExe);
+        string? configuredFile = IsExecutablePath(resolvedMainExe) ? resolvedMainExe :
+            IsExecutablePath(resolvedPath) ? resolvedPath : null;
+        string? configuredLeaf = configuredFile is null ? null : Path.GetFileName(Path.GetDirectoryName(configuredFile));
+        bool configuredInstaller = string.Equals(configuredLeaf, "Installer", StringComparison.OrdinalIgnoreCase);
+        bool configuredPortable = string.Equals(configuredLeaf, "Portable", StringComparison.OrdinalIgnoreCase);
+        bool configuredPackage = string.Equals(configuredLeaf, "Package", StringComparison.OrdinalIgnoreCase);
+        string? expectedName = configuredFile is null ? null : Path.GetFileNameWithoutExtension(configuredFile);
+
+        string? explicitFile = resolvedMainExe is not null && File.Exists(resolvedMainExe)
+            ? resolvedMainExe
+            : string.IsNullOrWhiteSpace(entry.MainExecutable) && resolvedPath is not null && File.Exists(resolvedPath)
+                ? resolvedPath : null;
 
         // 3. Probe standard v2 subfolders (Installer/, Portable/, Package/) if programFolder exists.
         string? installerExe = null;
@@ -98,13 +112,15 @@ public sealed class AppAvailabilityService : IAppAvailabilityService
             string instDir = Path.Combine(programFolder, "Installer");
             if (Directory.Exists(instDir))
             {
-                installerExe = FindBestExecutableInFolder(instDir, preferInstaller: true, maxDepth: 2);
+                installerExe = configuredInstaller && explicitFile is not null ? explicitFile :
+                    FindBestExecutableInFolder(instDir, preferInstaller: true, maxDepth: 2, configuredInstaller ? expectedName : null);
             }
 
             string portDir = Path.Combine(programFolder, "Portable");
             if (Directory.Exists(portDir))
             {
-                portableExe = FindBestExecutableInFolder(portDir, preferInstaller: false, maxDepth: 2);
+                portableExe = configuredPortable && explicitFile is not null ? explicitFile :
+                    FindBestExecutableInFolder(portDir, preferInstaller: false, maxDepth: 2, configuredPortable ? expectedName : null);
             }
 
             string pkgDir = Path.Combine(programFolder, "Package");
@@ -129,28 +145,17 @@ public sealed class AppAvailabilityService : IAppAvailabilityService
             }
         }
 
-        // Check explicit MainExecutable / Path file directly.
-        string? explicitFile = null;
-        if (resolvedMainExe is not null && File.Exists(resolvedMainExe))
-        {
-            explicitFile = resolvedMainExe;
-        }
-        else if (resolvedPath is not null && File.Exists(resolvedPath))
-        {
-            explicitFile = resolvedPath;
-        }
-
         if (explicitFile is not null)
         {
-            if (type == ProgramType.Installer && installerExe is null)
+            if (configuredInstaller || (type == ProgramType.Installer && !configuredPortable && !configuredPackage))
             {
                 installerExe = explicitFile;
             }
-            else if (type == ProgramType.Portable && portableExe is null)
+            else if (configuredPortable || (type == ProgramType.Portable && !configuredInstaller && !configuredPackage))
             {
                 portableExe = explicitFile;
             }
-            else if (type == ProgramType.Package)
+            if (type == ProgramType.Package || configuredPackage)
             {
                 packageFolder ??= Path.GetDirectoryName(explicitFile);
                 string rel = _paths.ToPortablePath(explicitFile).Path;
@@ -181,22 +186,25 @@ public sealed class AppAvailabilityService : IAppAvailabilityService
                 if (!string.IsNullOrWhiteSpace(vFolder) && Directory.Exists(vFolder))
                 {
                     ProgramType vType = variant.ParsedProgramType;
-                    if (vType == ProgramType.Installer)
-                        vFile ??= FindBestExecutableInFolder(Path.Combine(vFolder, "Installer"), preferInstaller: true, maxDepth: 2)
-                               ?? FindBestExecutableInFolder(vFolder, preferInstaller: true, maxDepth: 1);
-                    else if (vType == ProgramType.Portable)
-                        vFile ??= FindBestExecutableInFolder(Path.Combine(vFolder, "Portable"), preferInstaller: false, maxDepth: 2)
-                               ?? FindBestExecutableInFolder(vFolder, preferInstaller: false, maxDepth: 1);
-                    else
-                        vFile ??= FindBestExecutableInFolder(vFolder, preferInstaller: false, maxDepth: 2);
+                    string? expected = IsExecutablePath(vMain) ? vMain : IsExecutablePath(vPath) ? vPath : null;
+                    string variantFolder = vType switch
+                    {
+                        ProgramType.Installer => Path.Combine(vFolder, "Installer"),
+                        ProgramType.Portable => Path.Combine(vFolder, "Portable"),
+                        _ => Path.Combine(vFolder, "Package")
+                    };
+                    if (expected is not null)
+                        variantFolder = Path.GetDirectoryName(expected) ?? variantFolder;
+                    vFile = FindBestExecutableInFolder(variantFolder, vType == ProgramType.Installer, 2,
+                        expected is null ? null : Path.GetFileNameWithoutExtension(expected));
                 }
             }
 
             if (vFile is null || !File.Exists(vFile)) continue;
 
             ProgramType vt = variant.ParsedProgramType;
-            if (vt == ProgramType.Installer && installerExe is null) installerExe = vFile;
-            if (vt == ProgramType.Portable && portableExe is null) portableExe = vFile;
+            if (vt == ProgramType.Installer && !configuredInstaller) installerExe = vFile;
+            if (vt == ProgramType.Portable && !configuredPortable) portableExe = vFile;
             if (vt == ProgramType.Package)
             {
                 packageFolder ??= Path.GetDirectoryName(vFile);
@@ -205,30 +213,34 @@ public sealed class AppAvailabilityService : IAppAvailabilityService
                     packageExecutables.Add(rel);
             }
 
-            explicitFile ??= vFile;
+            if (configuredFile is null && vt == type) explicitFile ??= vFile;
         }
 
-        // Choose the best primary executable without mutating apps.json.
+        // A missing explicitly configured executable must never silently use another
+        // storage variant (or, for Office, an unrelated service pack).
         string? primaryExe = explicitFile;
-        if (primaryExe is null)
+        if (primaryExe is null && configuredFile is not null)
+        {
+            primaryExe = configuredInstaller ? installerExe : configuredPortable ? portableExe :
+                FindBestExecutableInFolder(Path.GetDirectoryName(configuredFile)!, type == ProgramType.Installer, 2, expectedName);
+        }
+        else if (primaryExe is null)
         {
             primaryExe = type switch
             {
-                ProgramType.Installer => installerExe ?? portableExe ?? FirstResolved(packageExecutables),
-                ProgramType.Package => FirstResolved(packageExecutables) ?? portableExe ?? installerExe,
-                _ => portableExe ?? installerExe ?? FirstResolved(packageExecutables)
+                ProgramType.Installer => installerExe,
+                ProgramType.Package => packageExecutables.Count == 1 ? FirstResolved(packageExecutables) : null,
+                _ => portableExe
             };
-        }
-
-        // Fallback: if folder exists directly (e.g. legacy drop without subfolder), search top level safely.
-        if (primaryExe is null && !string.IsNullOrWhiteSpace(programFolder) && Directory.Exists(programFolder))
-        {
-            string? looseExe = FindBestExecutableInFolder(programFolder, preferInstaller: type == ProgramType.Installer, maxDepth: 1);
-            if (looseExe is not null)
+            if (primaryExe is null && programFolder is not null && Directory.Exists(programFolder))
             {
-                primaryExe = looseExe;
-                if (type == ProgramType.Installer && installerExe is null) installerExe = looseExe;
-                if (type == ProgramType.Portable && portableExe is null) portableExe = looseExe;
+                // Direct-root legacy layout: never descend into another variant.
+                primaryExe = FindBestExecutableInFolder(programFolder, type == ProgramType.Installer, maxDepth: 0);
+                if (primaryExe is not null)
+                {
+                    if (type == ProgramType.Installer) installerExe ??= primaryExe;
+                    if (type == ProgramType.Portable) portableExe ??= primaryExe;
+                }
             }
         }
 
@@ -255,10 +267,11 @@ public sealed class AppAvailabilityService : IAppAvailabilityService
         // Reliable update check: ONLY when both USB installer and installed Windows EXE expose valid parseable versions
         // and the local USB installer version is strictly newer than the installed version.
         bool canUpdate = false;
+        Version? installerVersion = null;
         if (isInstalled && hasInstaller && installedVer is not null)
         {
-            Version? instVer = TryReadFileVersion(installerExe!);
-            if (instVer is not null && CompareNormalizedVersions(instVer, installedVer) > 0)
+            installerVersion = TryReadFileVersion(installerExe!);
+            if (installerVersion is not null && CompareNormalizedVersions(installerVersion, installedVer) > 0)
             {
                 canUpdate = true;
             }
@@ -266,7 +279,10 @@ public sealed class AppAvailabilityService : IAppAvailabilityService
 
         bool isPrimaryAvailable = primaryExe is not null && File.Exists(primaryExe);
         long primarySize = isPrimaryAvailable ? SafeFileLength(primaryExe!) : 0;
-        string? primaryVer = isPrimaryAvailable ? TryReadFileVersion(primaryExe!)?.ToString() : null;
+        string? primaryVer = isPrimaryAvailable && includeFileVersion
+            ? (primaryExe == installedExe ? installedVer :
+                primaryExe == installerExe && installedVer is not null ? installerVersion : TryReadFileVersion(primaryExe!))?.ToString()
+            : null;
 
         ProgramState state = ComputeState(
             entry,
@@ -509,7 +525,7 @@ public sealed class AppAvailabilityService : IAppAvailabilityService
             {
                 foreach (string sub in Directory.EnumerateDirectories(dir))
                 {
-                    CollectFiles(sub, depth + 1, maxDepth, results);
+                    if ((File.GetAttributes(sub) & FileAttributes.ReparsePoint) == 0) CollectFiles(sub, depth + 1, maxDepth, results);
                 }
             }
         }
@@ -519,61 +535,89 @@ public sealed class AppAvailabilityService : IAppAvailabilityService
         }
     }
 
-    private string? FindBestExecutableInFolder(string folder, bool preferInstaller, int maxDepth)
+    private static bool IsExecutablePath(string? path) =>
+        !string.IsNullOrWhiteSpace(path) && SupportedExtensions.Contains(Path.GetExtension(path));
+
+    private string? FindBestExecutableInFolder(string folder, bool preferInstaller, int maxDepth, string? expectedName = null)
     {
-        var candidates = new List<(string Path, int Depth, long Size, bool LooksInstaller)>();
-        CollectRankedFiles(folder, 0, maxDepth, candidates);
-        if (candidates.Count == 0)
+        var candidates = new List<string>();
+        CollectCandidateFiles(folder, 0, maxDepth, candidates);
+        if (!string.IsNullOrWhiteSpace(expectedName))
         {
-            return null;
+            string key = IdentityStem(expectedName);
+            // Common unqualified setup names require an exact explicitly declared alias.
+            bool canMatchStem = key.Length >= 3 && key is not ("setup" or "install" or "installer" or "app" or "update");
+            candidates = candidates.Where(c =>
+            {
+                string name = IdentityStem(Path.GetFileNameWithoutExtension(c));
+                return (canMatchStem && name.StartsWith(key, StringComparison.OrdinalIgnoreCase)) ||
+                    IsKnownVersionedInstaller(folder, expectedName, c);
+            }).ToList();
         }
 
-        return candidates
-            .OrderBy(c => c.Depth)
-            .ThenByDescending(c => preferInstaller ? c.LooksInstaller : !c.LooksInstaller)
-            .ThenByDescending(c => c.Size)
-            .First()
-            .Path;
+        // Do not guess between two binaries; the user can select the desired file.
+        return candidates.Count == 1 ? candidates[0] : null;
     }
 
-    private static void CollectRankedFiles(
-        string dir,
-        int depth,
-        int maxDepth,
-        List<(string Path, int Depth, long Size, bool LooksInstaller)> results)
+    // Stock setup filenames vary by version/vendor. These narrowly scoped aliases are
+    // limited to an exact expected basename, category, application, and Installer leaf.
+    // They never select a foreign app, Portable variant, helper, or arbitrary .exe.
+    private static readonly (string Category, string App, string ExpectedStem, string Pattern)[] VersionedInstallerAliases =
+    [
+        ("DriverManagement", "DDU", "Display Driver Uninstaller", @"^DDU-v[0-9]+(?:\.[0-9]+){2,4}_setup\.exe$"),
+        ("Diagnostics", "CrystalDiskInfo", "DiskInfo64", @"^CrystalDiskInfo[0-9]+(?:[_.][0-9]+){1,4}\.exe$"),
+        ("FileManagement", "TotalCommander", "TOTALCMD64", @"^tcmd[0-9]{3,8}(?:x32_64|x64|x32)?\.exe$"),
+        ("Diagnostics", "HWiNFO", "HWiNFO", @"^hwi64_[0-9]{3,6}\.exe$"),
+        ("Emulators", "MuMuPlayer", "MuMuPlayerSetup", @"^MuMu_[0-9]+(?:\.[0-9]+){1,4}_[A-Za-z0-9]{4,16}\.exe$"),
+        ("Multimedia", "OBS Studio", "OBS-Studio-Windows-x64-Installer", @"^OBS-Studio-[0-9]+(?:\.[0-9]+){1,4}-Windows-x64-Installer\.exe$"),
+        ("Multimedia", "HandBrake", "HandBrake-x86_64-Win_GUI", @"^HandBrake-[0-9]+(?:\.[0-9]+){1,4}-x86_64-Win_GUI\.exe$")
+    ];
+
+    private static bool IsKnownVersionedInstaller(string folder, string expectedName, string candidate)
+    {
+        if (!string.Equals(Path.GetDirectoryName(candidate), folder, StringComparison.OrdinalIgnoreCase)) return false;
+        DirectoryInfo directory = new(folder);
+        if (!directory.Name.Equals("Installer", StringComparison.OrdinalIgnoreCase) || directory.Parent?.Parent is null)
+            return false;
+        foreach (var alias in VersionedInstallerAliases)
+        {
+            if (!directory.Parent.Name.Equals(alias.App, StringComparison.OrdinalIgnoreCase) ||
+                !directory.Parent.Parent.Name.Equals(alias.Category, StringComparison.OrdinalIgnoreCase) ||
+                !expectedName.Equals(alias.ExpectedStem, StringComparison.OrdinalIgnoreCase)) continue;
+            return System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(candidate), alias.Pattern,
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant,
+                TimeSpan.FromMilliseconds(50));
+        }
+        return false;
+    }
+
+    private static string IdentityStem(string name)
+    {
+        string key = new string(name.Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant();
+        foreach (string suffix in new[] { "x64installer", "win64setup", "x64setup", "installer", "setup", "x64", "win64" })
+            if (key.EndsWith(suffix, StringComparison.Ordinal) && key.Length > suffix.Length + 2)
+                return key[..^suffix.Length];
+        return key;
+    }
+
+    private static void CollectCandidateFiles(string dir, int depth, int maxDepth, List<string> results)
     {
         if (depth > maxDepth) return;
-
         try
         {
+            if (!Directory.Exists(dir) || (File.GetAttributes(dir) & FileAttributes.ReparsePoint) != 0) return;
             foreach (string file in Directory.EnumerateFiles(dir))
             {
-                string ext = Path.GetExtension(file);
-                if (!SupportedExtensions.Contains(ext)) continue;
-
-                string stem = Path.GetFileNameWithoutExtension(file);
-                if (IsIgnoredHelper(stem)) continue;
-
-                string lower = Path.GetFileName(file).ToLowerInvariant();
-                bool looksInstaller = ext.Equals(".msi", StringComparison.OrdinalIgnoreCase) ||
-                                      lower.Contains("setup", StringComparison.Ordinal) ||
-                                      lower.Contains("install", StringComparison.Ordinal);
-
-                results.Add((file, depth, SafeFileLength(file), looksInstaller));
+                if (!SupportedExtensions.Contains(Path.GetExtension(file)) ||
+                    IsIgnoredHelper(Path.GetFileNameWithoutExtension(file))) continue;
+                if ((File.GetAttributes(file) & FileAttributes.ReparsePoint) == 0) results.Add(file);
             }
-
             if (depth < maxDepth)
-            {
                 foreach (string sub in Directory.EnumerateDirectories(dir))
-                {
-                    CollectRankedFiles(sub, depth + 1, maxDepth, results);
-                }
-            }
+                    CollectCandidateFiles(sub, depth + 1, maxDepth, results);
         }
-        catch
-        {
-            // Ignore inaccessible directories.
-        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
     }
 
     private static bool IsIgnoredHelper(string stem)

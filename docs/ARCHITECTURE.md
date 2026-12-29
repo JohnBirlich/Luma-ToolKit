@@ -1,6 +1,6 @@
-# Архитектура Luma-ToolKit v3.5.5
+# Архитектура Luma-ToolKit v3.6.2
 
-**Luma-ToolKit v3.5.5** — полностью портативный **Launcher & Install Manager** для USB-накопителя **Ventoy** (Windows 10/11 x64, `exFAT`), написанный на **C# / .NET 10 / WPF** с нулевыми сторонними NuGet-зависимостями в `LumaToolKit.Core` и публикацией в единый self-contained файл `Luma-ToolKit.exe` (в релизе: `Luma-ToolKit-<version>.exe` + portable ZIP). Единый источник версии — корневой файл `Directory.Build.props` (`<ToolkitVersion>`).
+**Luma-ToolKit v3.6.2** — полностью портативный **Launcher & Install Manager** для USB-накопителя **Ventoy** (Windows 10/11 x64, `exFAT`), написанный на **C# / .NET 10 / WPF** с нулевыми сторонними NuGet-зависимостями в `LumaToolKit.Core` и публикацией в единый self-contained файл `Luma-ToolKit.exe` (в релизе: `Luma-ToolKit-<version>.exe` + portable ZIP). Единый источник версии — корневой файл `Directory.Build.props` (`<ToolkitVersion>`).
 
 ---
 
@@ -20,7 +20,7 @@ Luma-ToolKit/
 │   │   │                            # SystemProcessRunner, InstallationQueueService, VcRuntimesService,
 │   │   │                            # FileVerificationService, DownloadService (+ ExtractZipSafely),
 │   │   │                            # DriverCatalogService, DriveMonitorService, SettingsService, FileLoggerService
-│   │   └── Utilities/               # UsbHierarchyCatalog (52 папки программ + HOW_TO_ADD_APPS.txt), AppVersionInfo,
+│   │   └── Utilities/               # UsbHierarchyCatalog (127 папок программ + HOW_TO_ADD_APPS.txt), AppVersionInfo,
 │   │                                # AtomicFileWriter, ByteSizeFormatter, CategoryCatalog, IdGenerator
 │   └── LumaToolKit/             # net10.0-windows — чистое WPF-приложение (AssemblyName=Luma-ToolKit)
 │       ├── Assets/                  # luma.ico (7 размеров), luma-256.png
@@ -40,7 +40,7 @@ Luma-ToolKit/
 │                                    # UsbInfo, Logs, Confirm, Message
 ├── tests/LumaToolKit.Tests/     # net10.0 xUnit (безопасность, HTTPS/редиректы, ZIP, конфиги, очередь, USB)
 ├── docs/                            # ARCHITECTURE.md, ADD_CUSTOM_APPS.md
-├── usb-template/                    # Эталонная структура USB (52 папки программ + HOW_TO_ADD_APPS.txt + Defaults/)
+├── usb-template/                    # Эталонная структура USB (127 папок программ + HOW_TO_ADD_APPS.txt + Defaults/)
 ├── scripts/                         # publish.ps1, publish.bat, init-usb-structure.ps1
 └── .github/workflows/build.yml      # windows-latest CI/CD (тесты, single-file publish, ZIP + SHA256SUMS.txt)
 ```
@@ -59,7 +59,7 @@ Luma-ToolKit/
 ### 2.2 Автопроверка дисков и онлайн-поиск (`ProgramsStructureService` & `OnlineAppSearchService`)
 - `UsbHierarchyCatalog` хранит 34 физические категории и 127 папок приложений в каноническом `Programs/<Category>/<App>/<Installer|Portable|Package>/` (103 Installer, 30 Portable, 0 Package; OCCT остаётся напрямую в своей папке приложения). Папки `Programs/Utilities`, `Programs/Network/Telegram` и `Programs/Browsers/Tor/Portable` не создаются. Справка `HOW_TO_ADD_APPS.txt` генерируется этой же службой.
 - `SecurityGatePolicy` + `UnsignedFileApprovalStore` защищают загрузку и запуск только что скачанных установщиков из очереди: HTTPS без понижения до HTTP, проверка SHA-256 при наличии эталона и Windows Authenticode/издателя, отдельное подтверждение неподписанного файла по (путь, SHA-256). Для уже существующих локальных файлов обязательной проверки перед запуском нет; ручная проверка доступна отдельно. Windows UAC и системные средства защиты остаются без изменений.
-- `ProgramsStructureService` (с внедряемым `IDriveEnumerator`) умеет проверять готовые логические диски и создавать недостающую структуру только при явном вызове write-операций. В приложении аудит при запуске отключён, кнопка «Проверить диски» работает без записи; ремонт существующей `Programs` и создание структуры/`HOW_TO_ADD_APPS.txt` выполняются только отдельными командами пользователя. Существующие файлы не перезаписываются. Это не меняет `DriveMonitorService`, обработку `WM_DEVICECHANGE`, периодический опрос статуса и уведомления о подключении/отключении накопителя.
+- `ProgramsStructureService` (с внедряемым `IDriveEnumerator`) умеет проверять готовые логические диски и создавать недостающую структуру только при явном вызове write-операций. В приложении аудит при запуске отключён, кнопка «Проверить диски» работает без записи; ремонт существующей `Programs` и создание структуры/`HOW_TO_ADD_APPS.txt` выполняются только отдельными командами пользователя. Существующие файлы не перезаписываются. Быстрый опрос состояния не обходит рекурсивно каталог Scripts; подробная проверка выполняется отдельно.
 - `OnlineAppSearchService` без сторонних библиотек обращается только к проверенным официальным источникам: прямым URL из `sources.json`, GitHub Releases API (извлекая `digest: sha256:...`), и манифестам `microsoft/winget-pkgs` (фильтрация strictly numeric версионных каталогов + натуральная сортировка версий + чистый C# YAML-парсер `ParseWingetInstallerYaml`).
 - `DownloadService` поддерживает перенос файлов между разными томами (`File.Copy` + `File.Delete` fallback при `IOException`) и безопасную распаковку ZIP (`ExtractZipSafely`) с защитой от **ZipSlip** и автоматическим снятием единственной корневой папки-обёртки.
 - Реестр Windows и `%AppData%` **не используются**.

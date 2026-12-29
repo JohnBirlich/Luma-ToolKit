@@ -29,7 +29,7 @@ public sealed class DefaultsCatalogTests
         // Basic-only (3)
         "winrar", "happ", "vc-runtimes",
         // Advanced (utilities / diagnostics / dev / etc.)
-        "rufus", "ventoy", "tinytask", "vscode", "happ-setup", "adb-appcontrol", "ddu", "msi-afterburner",
+        "rufus", "ventoy", "tinytask", "vscode", "adb-appcontrol", "ddu", "msi-afterburner",
         "process-hacker", "winscp", "nvidia-profile-inspector", "crystaldiskinfo", "revo-uninstaller-pro",
         "total-commander", "speccy", "validrive", "h2testw", "heaven-benchmark", "gpu-z", "cpu-z",
         "hwinfo", "recuva", "3dmark-11", "drweb-online", "obsidian", "filezilla",
@@ -45,6 +45,28 @@ public sealed class DefaultsCatalogTests
     ];
 
     [Fact]
+    public void TemplateAndStandaloneInitializerMatchCanonicalHierarchyExactly()
+    {
+        string templateRoot = Path.Combine(RepoRoot, "usb-template");
+        string[] canonical = UsbHierarchyCatalog.GetExpectedRelativeFolders().Order(StringComparer.OrdinalIgnoreCase).ToArray();
+        string[] actual = Directory.EnumerateDirectories(templateRoot, "*", SearchOption.AllDirectories)
+            .Select(path => Path.GetRelativePath(templateRoot, path).Replace('\\', '/'))
+            .Where(p => p == "Programs" || p.StartsWith("Programs/") || p == "Runtimes" ||
+                p.StartsWith("Runtimes/") || p == "Scripts" || p.StartsWith("Scripts/") || p == "Drivers" || p.StartsWith("Drivers/"))
+            .Order(StringComparer.OrdinalIgnoreCase).ToArray();
+        Assert.Equal(canonical, actual);
+
+        string script = File.ReadAllText(Path.Combine(RepoRoot, "scripts", "init-usb-structure.ps1"));
+        int begin = script.IndexOf("$CanonicalFolders = @(", StringComparison.Ordinal);
+        int end = script.IndexOf("\n)", begin, StringComparison.Ordinal);
+        string[] scripted = System.Text.RegularExpressions.Regex.Matches(script[begin..end], @"(?m)^\s*'([^']+)'")
+            .Select(match => match.Groups[1].Value)
+            .Where(p => !p.StartsWith("PortableLauncher/"))
+            .Order(StringComparer.OrdinalIgnoreCase).ToArray();
+        Assert.Equal(canonical, scripted);
+    }
+
+    [Fact]
     public void DefaultAppsJson_HasExact54EntriesWithRelativePathsAndOnlyVerifiedSilentFlags()
     {
         string path = Path.Combine(RepoRoot, "src", "LumaToolKit", "Defaults", "apps.json");
@@ -53,7 +75,7 @@ public sealed class DefaultsCatalogTests
 
         Assert.NotNull(config);
         Assert.Equal(2, config!.SchemaVersion);
-        Assert.Equal(55, config.Applications.Count);
+        Assert.Equal(54, config.Applications.Count);
         Assert.Equal(ExpectedAppIds.OrderBy(x => x), config.Applications.Select(a => a.Id).OrderBy(x => x));
 
         AppEntry torBrowser = Assert.Single(config.Applications, app => app.Id == "browser-tor");
@@ -114,7 +136,7 @@ public sealed class DefaultsCatalogTests
         var sources = JsonSerializer.Deserialize<SourcesConfig>(File.ReadAllText(path));
 
         Assert.NotNull(sources);
-        Assert.Equal(55, sources!.Sources.Count);
+        Assert.Equal(54, sources!.Sources.Count);
         Assert.Equal(ExpectedAppIds.OrderBy(x => x), sources.Sources.Select(s => s.Id).OrderBy(x => x));
 
         var actualUserFiles = sources.Sources.Where(s => s.IsUserFile).Select(s => s.Id).OrderBy(x => x).ToArray();
@@ -217,8 +239,8 @@ public sealed class DefaultsCatalogTests
             var apps = new AppsConfigService(paths, logger).Load().Config.Applications;
             var sources = new SourcesService(paths, logger).Load(out _).Sources;
 
-            Assert.Equal(55, apps.Count);
-            Assert.Equal(55, sources.Count);
+            Assert.Equal(54, apps.Count);
+            Assert.Equal(54, sources.Count);
 
             // Unique IDs
             Assert.Equal(apps.Count, apps.Select(a => a.Id).Distinct(StringComparer.OrdinalIgnoreCase).Count());
@@ -226,7 +248,7 @@ public sealed class DefaultsCatalogTests
 
             // Profile counts (Basic / Advanced / Shared). Advanced includes Basic by product rule.
             Assert.Equal(17, apps.Count(a => a.BelongsToProfile(ProfileKeys.Basic)));
-            Assert.Equal(55, apps.Count(a => a.BelongsToProfile(ProfileKeys.Advanced)));
+            Assert.Equal(54, apps.Count(a => a.BelongsToProfile(ProfileKeys.Advanced)));
             Assert.Equal(14, apps.Count(a => a.IsShared));
 
             // System app needs no folder
@@ -234,13 +256,13 @@ public sealed class DefaultsCatalogTests
             Assert.Equal(ProgramType.System, edge.ParsedProgramType);
             Assert.True(string.IsNullOrWhiteSpace(edge.Path));
 
-            // Exactly 53 non-conflicting Programs/ canonical paths
+            // Exactly 52 non-conflicting Programs/ canonical paths
             var programPaths = apps
                 .Where(a => a.MainExecutable.StartsWith("../Programs/", StringComparison.OrdinalIgnoreCase))
                 .Select(a => a.MainExecutable)
                 .ToList();
-            Assert.Equal(53, programPaths.Count);
-            Assert.Equal(53, programPaths.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+            Assert.Equal(52, programPaths.Count);
+            Assert.Equal(52, programPaths.Distinct(StringComparer.OrdinalIgnoreCase).Count());
 
             // 3 user files must NEVER be configured for automatic download
             string[] expectedUserFiles = ["office-pro-plus", "stardesk", "vc-runtimes"];
@@ -255,14 +277,14 @@ public sealed class DefaultsCatalogTests
                 Assert.True(string.IsNullOrWhiteSpace(us.WingetId), $"{uid} must not have wingetId");
             }
 
-            // 45 auto-downloadable, 7 manual-only
+            // 44 auto-downloadable, 7 manual-only
             int autoCount = sources.Count(s => !s.IsUserFile &&
                 (!string.IsNullOrWhiteSpace(s.GitHubRepo) ||
                  !string.IsNullOrWhiteSpace(s.WingetId) ||
                  !string.IsNullOrWhiteSpace(s.DirectDownloadUrl) ||
                  s.FallbackDownloadUrls.Count > 0));
             int manualCount = sources.Count(s => !s.IsUserFile) - autoCount;
-            Assert.Equal(45, autoCount);
+            Assert.Equal(44, autoCount);
             Assert.Equal(7, manualCount);
 
             // Every populated URL in sources.json must be strictly HTTPS (zero plain HTTP)

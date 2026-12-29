@@ -20,6 +20,8 @@ public sealed class AppCardViewModel : ObservableObject
     private CategoryDefinition _categoryDef;
     private AppAvailabilitySnapshot _snapshot;
     private ImageSource? _icon;
+    private long _snapshotRevision;
+    private bool _hasLoadedVersions;
     private bool _isBrowserSelected;
     private bool _isInstallSelected;
     private string? _selectedPackageExecutable;
@@ -38,7 +40,7 @@ public sealed class AppCardViewModel : ObservableObject
         _onBrowserSelectionChanged = onBrowserSelectionChanged;
         _onInstallSelectionChanged = onInstallSelectionChanged;
         _categoryDef = CategoryCatalog.GetDefinition(entry.Category);
-        _snapshot = initialSnapshot ?? availability.Inspect(entry);
+        _snapshot = initialSnapshot ?? availability.Inspect(entry, includeFileVersion: false);
         SyncPackageExecutables();
     }
 
@@ -46,6 +48,12 @@ public sealed class AppCardViewModel : ObservableObject
     public ObservableCollection<string> PackageExecutables { get; } = [];
 
     public string Id => Entry.Id;
+    public bool IsFolderDerived => Id.StartsWith("folder-", StringComparison.OrdinalIgnoreCase);
+    public string EditActionTooltip => LocalizationService.Translate(IsFolderDerived
+        ? "Добавить найденную программу в apps.json" : "Редактировать");
+    public string DeleteActionTooltip => LocalizationService.Translate(IsFolderDerived
+        ? "Автоматически найденная папка. Сначала добавьте запись в apps.json."
+        : "Удалить карточку (файлы на USB сохраняются)");
     public string Name => Entry.Name;
     public string Description => Entry.Description;
     public bool HasDescription => !string.IsNullOrWhiteSpace(Entry.Description);
@@ -66,6 +74,8 @@ public sealed class AppCardViewModel : ObservableObject
         OnPropertyChanged(nameof(PrimaryActionLabel));
         OnPropertyChanged(nameof(LaunchButtonTooltip));
         OnPropertyChanged(nameof(PathTooltip));
+        OnPropertyChanged(nameof(EditActionTooltip));
+        OnPropertyChanged(nameof(DeleteActionTooltip));
     }
     public string CategoryAccentHex => _categoryDef.AccentHex;
     public string CategoryBadgeBackgroundHex => _categoryDef.BadgeBackgroundHex;
@@ -338,6 +348,7 @@ public sealed class AppCardViewModel : ObservableObject
         Entry.IsRuntime = updated.IsRuntime;
         Entry.IsRecommended = updated.IsRecommended;
         Entry.InstalledDetectPaths = [.. updated.InstalledDetectPaths];
+        Entry.Variants = updated.Variants.Select(variant => variant.Clone()).ToList();
 
         _categoryDef = CategoryCatalog.GetDefinition(Entry.Category);
         Icon = null;
@@ -348,11 +359,21 @@ public sealed class AppCardViewModel : ObservableObject
     }
 
     public void RefreshAvailability(IAppAvailabilityService availability) =>
-        ApplyAvailabilitySnapshot(availability.Inspect(Entry));
+        ApplyAvailabilitySnapshot(availability.Inspect(Entry, includeFileVersion: false));
 
     public void ApplyAvailabilitySnapshot(AppAvailabilitySnapshot snapshot)
     {
+        bool identityChanged = !string.Equals(_snapshot.ResolvedPrimaryExecutable, snapshot.ResolvedPrimaryExecutable, StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(_snapshot.InstalledExecutablePath, snapshot.InstalledExecutablePath, StringComparison.OrdinalIgnoreCase)
+            || _snapshot.PrimaryFileSizeBytes != snapshot.PrimaryFileSizeBytes;
         _snapshot = snapshot;
+        _snapshotRevision++;
+        _hasLoadedVersions = false;
+        if (identityChanged)
+        {
+            Icon = null;
+            VerificationSummary = string.Empty;
+        }
         Entry.State = _snapshot.State.ToString();
         SyncPackageExecutables();
 
@@ -425,43 +446,106 @@ public sealed class AppCardViewModel : ObservableObject
         OnPropertyChanged(nameof(SelectedPackageExecutable));
     }
 
+    // A media change invalidates every cached USB path before commands may use it.
+    public void InvalidateStorage()
+    {
+        if (IsSystemApp) return;
+        ApplyAvailabilitySnapshot(_snapshot with
+        {
+            State = ProgramState.Unknown,
+            IsPrimaryAvailable = false,
+            IsPortablePath = false,
+            ResolvedPrimaryExecutable = null,
+            ResolvedProgramFolder = null,
+            ResolvedWorkingDirectory = null,
+            PrimaryFileSizeBytes = 0,
+            PrimaryFileVersion = null,
+            HasInstaller = false,
+            InstallerExecutablePath = null,
+            InstallerRelativePath = null,
+            HasPortable = false,
+            PortableExecutablePath = null,
+            PortableRelativePath = null,
+            HasPackage = false,
+            PackageFolderPath = null,
+            DiscoveredPackageExecutables = [],
+            IsInstalledOnWindows = false,
+            InstalledExecutablePath = null,
+            InstalledVersion = null,
+            CanUpdate = false,
+        });
+        VerificationSummary = string.Empty;
+    }
+
+    // Only metadata is published after the initial cheap availability scan. Never let a late
+    // FileVersionInfo read restore a previous drive's executable, size or package choices.
+    public async Task LoadVersionsAsync(IAppAvailabilityService availability, CancellationToken token)
+    {
+        if (_hasLoadedVersions || token.IsCancellationRequested) return;
+        long revision = _snapshotRevision;
+        AppAvailabilitySnapshot snapshot = _snapshot;
+        static Version? Read(IAppAvailabilityService service, string? path) =>
+            string.IsNullOrEmpty(path) ? null : service.TryReadFileVersion(path);
+        static Version Normalize(Version v) =>
+            new(v.Major, v.Minor, Math.Max(0, v.Build), Math.Max(0, v.Revision));
+
+        var result = await Task.Run(() =>
+        {
+            token.ThrowIfCancellationRequested();
+            Version? primary = Read(availability, snapshot.ResolvedPrimaryExecutable);
+            token.ThrowIfCancellationRequested();
+            Version? installed = string.Equals(snapshot.InstalledExecutablePath,
+                snapshot.ResolvedPrimaryExecutable, StringComparison.OrdinalIgnoreCase)
+                ? primary : Read(availability, snapshot.InstalledExecutablePath);
+            token.ThrowIfCancellationRequested();
+            Version? installer = snapshot.IsInstalledOnWindows && snapshot.HasInstaller
+                ? (string.Equals(snapshot.InstallerExecutablePath, snapshot.ResolvedPrimaryExecutable, StringComparison.OrdinalIgnoreCase)
+                    ? primary : Read(availability, snapshot.InstallerExecutablePath)) : null;
+            bool canUpdate = installer is not null && installed is not null &&
+                Normalize(installer).CompareTo(Normalize(installed)) > 0;
+            return (Primary: primary?.ToString(), Installed: installed?.ToString(), CanUpdate: canUpdate);
+        }, token);
+
+        if (token.IsCancellationRequested || revision != _snapshotRevision) return;
+        _hasLoadedVersions = true;
+        _snapshot = snapshot with
+        {
+            PrimaryFileVersion = result.Primary,
+            InstalledVersion = result.Installed,
+            CanUpdate = result.CanUpdate,
+            State = result.CanUpdate ? ProgramState.UpdateAvailable : snapshot.State,
+        };
+        Entry.State = _snapshot.State.ToString();
+        OnPropertyChanged(nameof(State));
+        OnPropertyChanged(nameof(StateDisplayName));
+        OnPropertyChanged(nameof(StateAccentHex));
+        OnPropertyChanged(nameof(StateBgHex));
+        OnPropertyChanged(nameof(PrimaryFileVersion));
+        OnPropertyChanged(nameof(InstalledVersion));
+        OnPropertyChanged(nameof(CanUpdate));
+        OnPropertyChanged(nameof(VersionInfoText));
+        OnPropertyChanged(nameof(HasVersionInfo));
+    }
+
     public async Task LoadIconAsync(IIconExtractorService iconExtractor, CancellationToken cancellationToken)
     {
+        long revision = _snapshotRevision;
         string? iconSource = ResolvedPath ?? InstalledExecutablePath;
-        if (string.IsNullOrEmpty(iconSource) || !File.Exists(iconSource))
+        ImageSource? extracted = null;
+        if (!string.IsNullOrEmpty(iconSource) &&
+            Path.GetExtension(iconSource).Equals(".exe", StringComparison.OrdinalIgnoreCase))
         {
-            Icon = null;
-            return;
+            extracted = await iconExtractor.ExtractIconAsync(iconSource, preferredSize: 48, cancellationToken)
+                .ConfigureAwait(false);
         }
 
-        string ext = Path.GetExtension(iconSource);
-        if (!ext.Equals(".exe", StringComparison.OrdinalIgnoreCase))
-        {
-            Icon = null;
-            return;
-        }
-
-        ImageSource? extracted = await iconExtractor
-            .ExtractIconAsync(iconSource, preferredSize: 48, cancellationToken)
-            .ConfigureAwait(false);
-
-        if (cancellationToken.IsCancellationRequested)
-        {
-            return;
-        }
-
+        if (cancellationToken.IsCancellationRequested) return;
         var dispatcher = Application.Current?.Dispatcher;
-        if (dispatcher is null || dispatcher.HasShutdownStarted)
-        {
-            return;
-        }
-
+        if (dispatcher is null || dispatcher.HasShutdownStarted) return;
         await dispatcher.InvokeAsync(() =>
         {
-            if (!cancellationToken.IsCancellationRequested)
-            {
+            if (!cancellationToken.IsCancellationRequested && revision == _snapshotRevision)
                 Icon = extracted;
-            }
-        });
+        }, System.Windows.Threading.DispatcherPriority.Background);
     }
 }

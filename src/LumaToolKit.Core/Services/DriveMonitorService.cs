@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using LumaToolKit.Core.Models;
 using LumaToolKit.Core.Utilities;
 
@@ -78,7 +79,7 @@ public sealed class DriveMonitorService : IDriveMonitorService
             IReadOnlyList<IsoImageInfo> isos = DiscoverIsoImages();
             IReadOnlyList<UsbFolderStatus> folders = includeDetails ? CheckExpectedFolders() : [];
 
-            bool hasVentoyDir = Directory.Exists(Path.Combine(_paths.UsbContainerDirectory, "ventoy")) ||
+            bool hasVentoyDir = Directory.Exists(Path.Combine(_paths.ActiveStorageRoot, "ventoy")) ||
                                 Directory.Exists(Path.Combine(driveRoot, "ventoy"));
             bool hasVentoyLabel = volumeLabel.Contains("ventoy", StringComparison.OrdinalIgnoreCase);
             bool isVentoy = hasVentoyDir || hasVentoyLabel || isos.Count > 0;
@@ -90,7 +91,7 @@ public sealed class DriveMonitorService : IDriveMonitorService
                     : "Совместимый раздел";
 
             bool runtimesReady = File.Exists(Path.Combine(_paths.VcRuntimesDirectory, VcRuntimesService.ScriptFileName));
-            int scriptFilesCount = CountRealFiles(_paths.ScriptsDirectory);
+            int scriptFilesCount = includeDetails ? CountRealFiles(_paths.ScriptsDirectory) : 0;
 
             return new DriveStatusInfo(
                 IsAvailable: true,
@@ -114,7 +115,8 @@ public sealed class DriveMonitorService : IDriveMonitorService
                 VentoyStatusText: ventoyStatus,
                 RuntimesReady: runtimesReady,
                 ScriptFilesCount: scriptFilesCount,
-                HasPortableMarkers: hasPortableMarkers);
+                HasPortableMarkers: hasPortableMarkers,
+                MediaIdentity: GetMediaIdentity(driveRoot, volumeLabel, fileSystem, total));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or DriveNotFoundException)
         {
@@ -128,12 +130,17 @@ public sealed class DriveMonitorService : IDriveMonitorService
 
         try
         {
+            if (!Directory.Exists(_paths.ActiveStorageRoot))
+            {
+                errorMessage = "Выбранный накопитель недоступен.";
+                return 0;
+            }
             _paths.EnsureLauncherDataDirectories();
 
             foreach (string relative in _paths.GetExpectedUsbRelativeFolders())
             {
                 string fullPath = Path.Combine(
-                    _paths.UsbContainerDirectory,
+                    _paths.ActiveStorageRoot,
                     relative.Replace('/', Path.DirectorySeparatorChar));
 
                 if (!Directory.Exists(fullPath))
@@ -164,9 +171,10 @@ public sealed class DriveMonitorService : IDriveMonitorService
         var results = new List<IsoImageInfo>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        string[] searchRoots = string.Equals(_paths.UsbContainerDirectory, _paths.DriveRoot.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase)
-            ? [_paths.UsbContainerDirectory]
-            : [_paths.UsbContainerDirectory, _paths.DriveRoot];
+        string activeRoot = _paths.ActiveStorageRoot;
+        string volumeRoot = Path.GetPathRoot(activeRoot) ?? activeRoot;
+        string[] searchRoots = string.Equals(Path.TrimEndingDirectorySeparator(activeRoot), Path.TrimEndingDirectorySeparator(volumeRoot), StringComparison.OrdinalIgnoreCase)
+            ? [activeRoot] : [activeRoot, volumeRoot];
 
         foreach (string root in searchRoots)
         {
@@ -207,7 +215,7 @@ public sealed class DriveMonitorService : IDriveMonitorService
         foreach (string relative in _paths.GetExpectedUsbRelativeFolders())
         {
             string fullPath = Path.Combine(
-                _paths.UsbContainerDirectory,
+                _paths.ActiveStorageRoot,
                 relative.Replace('/', Path.DirectorySeparatorChar));
 
             list.Add(new UsbFolderStatus(relative, fullPath, Directory.Exists(fullPath)));
@@ -215,6 +223,20 @@ public sealed class DriveMonitorService : IDriveMonitorService
 
         return list;
     }
+
+    private static string GetMediaIdentity(string root, string label, string format, long size)
+    {
+        if (OperatingSystem.IsWindows() &&
+            GetVolumeInformation(root, IntPtr.Zero, 0, out uint serial, out _, out _, IntPtr.Zero, 0))
+            return $"{root}|{serial:X8}";
+        return $"{root}|{label}|{format}|{size}";
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetVolumeInformation(string rootPathName, IntPtr volumeNameBuffer,
+        uint volumeNameSize, out uint volumeSerialNumber, out uint maximumComponentLength,
+        out uint fileSystemFlags, IntPtr fileSystemNameBuffer, uint fileSystemNameSize);
 
     private static int CountRealFiles(string directory)
     {
@@ -225,7 +247,7 @@ public sealed class DriveMonitorService : IDriveMonitorService
                 return 0;
             }
 
-            return Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories)
+            return Directory.EnumerateFiles(directory, "*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = true })
                 .Count(f => !Path.GetFileName(f).Equals(".gitkeep", StringComparison.OrdinalIgnoreCase));
         }
         catch

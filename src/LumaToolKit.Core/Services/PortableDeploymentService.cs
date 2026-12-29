@@ -2,6 +2,8 @@ using System.Security;
 
 namespace LumaToolKit.Core.Services;
 
+public sealed record PortableDeploymentProgress(long CopiedBytes, long TotalBytes, int CopiedFiles, int TotalFiles);
+
 public sealed record PortableDeploymentResult(bool IsSuccess, string? DestinationPath, string Message, string? DeployedExecutablePath = null);
 
 /// <summary>Copies a portable application tree to a new Desktop folder without overwriting existing data.</summary>
@@ -13,7 +15,7 @@ public static class PortableDeploymentService
         string portableSourceDirectory,
         string executablePath,
         string desktopDirectory,
-        string applicationName)
+        string applicationName, IProgress<PortableDeploymentProgress>? progress = null, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(portableSourceDirectory) || !Directory.Exists(portableSourceDirectory))
             return new(false, null, "Portable source folder was not found.");
@@ -51,7 +53,7 @@ public static class PortableDeploymentService
             return new(false, null, ex.Message);
         }
 
-        PortableDeploymentResult deployed = Deploy(portableSourceDirectory, desktopDirectory, applicationName);
+        PortableDeploymentResult deployed = Deploy(portableSourceDirectory, desktopDirectory, applicationName, progress, cancellationToken);
         if (!deployed.IsSuccess || string.IsNullOrWhiteSpace(deployed.DestinationPath))
             return deployed;
 
@@ -74,7 +76,14 @@ public static class PortableDeploymentService
         return deployed with { DeployedExecutablePath = deployedExecutable };
     }
 
-    public static PortableDeploymentResult Deploy(string portableSourceDirectory, string desktopDirectory, string applicationName)
+    public static PortableDeploymentResult Deploy(string portableSourceDirectory, string desktopDirectory,
+        string applicationName, IProgress<PortableDeploymentProgress>? progress = null,
+        CancellationToken cancellationToken = default) =>
+        DeployCore(portableSourceDirectory, desktopDirectory, applicationName, progress, cancellationToken, GetAvailableSpace);
+
+    internal static PortableDeploymentResult DeployCore(string portableSourceDirectory, string desktopDirectory,
+        string applicationName, IProgress<PortableDeploymentProgress>? progress, CancellationToken cancellationToken,
+        Func<string, long?> availableSpace)
     {
         if (string.IsNullOrWhiteSpace(portableSourceDirectory) || !Directory.Exists(portableSourceDirectory))
             return new(false, null, "Portable source folder was not found.");
@@ -87,16 +96,85 @@ public static class PortableDeploymentService
 
         try
         {
+            cancellationToken.ThrowIfCancellationRequested();
             string source = Path.GetFullPath(portableSourceDirectory);
             string desktop = Path.GetFullPath(desktopDirectory);
+            if (IsSameOrInside(source, desktop))
+                return new(false, null, "Destination cannot be inside the Portable source folder.");
+            if (HasReparseAncestor(source) || HasReparseAncestor(desktop))
+                return new(false, null, "Linked Portable source or destination folders are not copied for safety.");
+
+            var files = new List<(string Source, string Relative, long Size, DateTime WriteTime)>();
+            var directories = new List<string>();
+            CollectManifest(source, source, files, directories, cancellationToken);
+            long totalBytes = files.Sum(f => f.Size);
+            long? freeSpace = availableSpace(desktop);
+            if (freeSpace.HasValue && freeSpace.Value < totalBytes)
+                return new(false, null, "Not enough free space to copy the Portable application.");
+            progress?.Report(new(0, totalBytes, 0, files.Count));
             string stagingPath = Path.Combine(desktop, $".luma-portable-{Guid.NewGuid():N}.tmp");
             staging = stagingPath;
             Directory.CreateDirectory(desktop);
             Directory.CreateDirectory(stagingPath);
-            CopyDirectoryContents(source, stagingPath);
+            foreach (string dir in directories)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                string targetDir = Path.Combine(stagingPath, dir);
+                if (HasReparseAncestor(targetDir)) throw new IOException("Portable destination became a link while copying.");
+                Directory.CreateDirectory(targetDir);
+            }
+            long copied = 0;
+            int copiedFiles = 0;
+            foreach (var file in files)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (HasReparseAncestor(file.Source))
+                    throw new IOException("Portable source changed to a link while copying.");
+                string target = Path.Combine(stagingPath, file.Relative);
+                if (HasReparseAncestor(target)) throw new IOException("Portable destination became a link while copying.");
+                var sourceInfo = new FileInfo(file.Source);
+                if (sourceInfo.Length != file.Size || sourceInfo.LastWriteTimeUtc != file.WriteTime)
+                    throw new IOException("Portable source changed during preparation.");
+                byte[] buffer = System.Buffers.ArrayPool<byte>.Shared.Rent(128 * 1024);
+                try
+                {
+                    using var input = new FileStream(file.Source, FileMode.Open, FileAccess.Read, FileShare.Read,
+                        bufferSize: buffer.Length, FileOptions.SequentialScan);
+                    using var output = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+                        bufferSize: buffer.Length, FileOptions.SequentialScan);
+                    long fileCopied = 0;
+                    long nextProgress = copied + 1024 * 1024;
+                    int count;
+                    while ((count = input.Read(buffer, 0, buffer.Length)) != 0)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        if (fileCopied + count > file.Size) throw new IOException("Portable source grew during copying.");
+                        output.Write(buffer, 0, count);
+                        fileCopied += count;
+                        copied += count;
+                        if (copied >= nextProgress)
+                        {
+                            progress?.Report(new(copied, totalBytes, copiedFiles, files.Count));
+                            nextProgress = copied + 1024 * 1024;
+                        }
+                    }
+                    if (fileCopied != file.Size) throw new IOException("Portable source size changed during copying.");
+                }
+                finally { System.Buffers.ArrayPool<byte>.Shared.Return(buffer); }
+                sourceInfo.Refresh();
+                if (sourceInfo.Length != file.Size || sourceInfo.LastWriteTimeUtc != file.WriteTime)
+                    throw new IOException("Portable source changed during copying.");
+                File.SetLastWriteTimeUtc(target, file.WriteTime);
+                copiedFiles++;
+                progress?.Report(new(copied, totalBytes, copiedFiles, files.Count));
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+            if (HasReparseAncestor(stagingPath) || HasReparseAncestor(desktop))
+                throw new IOException("Portable destination became a link while copying.");
 
             for (int suffix = 1; ; suffix++)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 string folderName = suffix == 1 ? safeName : $"{safeName} ({suffix})";
                 string candidate = Path.Combine(desktop, folderName);
                 if (Directory.Exists(candidate) || File.Exists(candidate)) continue;
@@ -114,32 +192,66 @@ public static class PortableDeploymentService
 
             return new(true, destination, $"Portable files copied to {destination}.");
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or SecurityException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or SecurityException or OperationCanceledException)
         {
-            try { if (staging is not null && Directory.Exists(staging)) Directory.Delete(staging, recursive: true); } catch { }
+            try { if (staging is not null && !HasReparseAncestor(staging) && Directory.Exists(staging)) Directory.Delete(staging, recursive: true); } catch { }
             return new(false, null, ex.Message);
         }
     }
 
-    private static void CopyDirectoryContents(string source, string destination)
+    private static bool IsSameOrInside(string root, string candidate)
     {
-        foreach (string file in Directory.EnumerateFiles(source, "*", SearchOption.TopDirectoryOnly))
+        string relative = Path.GetRelativePath(root, candidate);
+        return relative == "." || (!Path.IsPathRooted(relative) &&
+            relative != ".." && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal));
+    }
+
+    private static bool HasReparseAncestor(string path)
+    {
+        string? current = path;
+        while (!string.IsNullOrEmpty(current))
         {
+            try
+            {
+                if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0) return true;
+            }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { }
+            current = Path.GetDirectoryName(current);
+        }
+        return false;
+    }
+
+    private static long? GetAvailableSpace(string path)
+    {
+        string? root = Path.GetPathRoot(path);
+        if (string.IsNullOrEmpty(root)) return null;
+        var drive = new DriveInfo(root);
+        if (!drive.IsReady) throw new IOException("Portable destination drive is not ready.");
+        return drive.AvailableFreeSpace;
+    }
+
+    private static void CollectManifest(string root, string source,
+        List<(string Source, string Relative, long Size, DateTime WriteTime)> files,
+        List<string> directories, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        foreach (string file in Directory.EnumerateFiles(source))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
             var info = new FileInfo(file);
-            if ((info.Attributes & FileAttributes.ReparsePoint) != 0) continue;
-            string target = Path.Combine(destination, info.Name);
-            File.Copy(file, target, overwrite: false);
-            File.SetLastWriteTimeUtc(target, info.LastWriteTimeUtc);
+            if ((info.Attributes & FileAttributes.ReparsePoint) != 0)
+                throw new IOException("Portable source contains a linked file; copying an incomplete app is unsafe.");
+            files.Add((file, Path.GetRelativePath(root, file), info.Length, info.LastWriteTimeUtc));
         }
 
-        foreach (string directory in Directory.EnumerateDirectories(source, "*", SearchOption.TopDirectoryOnly))
+        foreach (string directory in Directory.EnumerateDirectories(source))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var info = new DirectoryInfo(directory);
-            if ((info.Attributes & FileAttributes.ReparsePoint) != 0) continue;
-            string target = Path.Combine(destination, info.Name);
-            Directory.CreateDirectory(target);
-            CopyDirectoryContents(directory, target);
-            try { Directory.SetLastWriteTimeUtc(target, info.LastWriteTimeUtc); } catch { }
+            if ((info.Attributes & FileAttributes.ReparsePoint) != 0)
+                throw new IOException("Portable source contains a linked folder; copying an incomplete app is unsafe.");
+            directories.Add(Path.GetRelativePath(root, directory));
+            CollectManifest(root, directory, files, directories, cancellationToken);
         }
     }
 

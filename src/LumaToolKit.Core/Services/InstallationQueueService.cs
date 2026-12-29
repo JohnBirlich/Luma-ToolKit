@@ -41,7 +41,10 @@ public sealed class InstallationQueueService : IInstallationQueueService
     private readonly Func<InstallQueueItem, FileSecurityAssessment, Task<bool>>? _confirmUnsignedAsync;
     private readonly UnsignedFileApprovalStore _approvalStore;
     private readonly Lock _historyLock = new();
+    private readonly ConfigFileSafety<InstallHistoryConfig> _historySafety = new();
 
+    private readonly Lock _runLock = new();
+    private CancellationTokenSource? _preparationCancellation;
     private int _runningState;
     private volatile bool _stopRequested;
 
@@ -72,11 +75,17 @@ public sealed class InstallationQueueService : IInstallationQueueService
 
     public void RequestStopAfterCurrent()
     {
-        if (IsRunning && !_stopRequested)
+        CancellationTokenSource? preparation;
+        lock (_runLock)
         {
+            if (!IsRunning || _stopRequested) return;
             _stopRequested = true;
-            _logger.Warn("InstallQueue", "Запрошена остановка очереди. Текущий установщик завершит работу штатно (без принудительного закрытия).");
+            preparation = _preparationCancellation;
         }
+        // Cancel only preparation and download, never the active external installer.
+        try { preparation?.Cancel(); }
+        catch (ObjectDisposedException) { }
+        _logger.Warn("InstallQueue", "Запрошена остановка очереди. Подготовка и загрузка отменяются; текущий установщик завершит работу штатно.");
     }
 
     public async Task<InstallQueueProgress> ExecuteQueueAsync(
@@ -88,13 +97,16 @@ public sealed class InstallationQueueService : IInstallationQueueService
         ArgumentNullException.ThrowIfNull(items);
         ArgumentNullException.ThrowIfNull(options);
 
-        // Atomic CAS prevents duplicate concurrent execution from rapid double-clicks.
-        if (Interlocked.CompareExchange(ref _runningState, 1, 0) != 0)
+        using var preparation = new CancellationTokenSource();
+        lock (_runLock)
         {
-            throw new InvalidOperationException("Очередь установки уже выполняется.");
+            if (IsRunning)
+                throw new InvalidOperationException("Очередь установки уже выполняется.");
+            _stopRequested = false;
+            _preparationCancellation = preparation;
+            Volatile.Write(ref _runningState, 1);
         }
-
-        _stopRequested = false;
+        CancellationToken preparationToken = preparation.Token;
 
         int total = items.Count;
         int succeeded = 0;
@@ -102,6 +114,18 @@ public sealed class InstallationQueueService : IInstallationQueueService
         int skipped = 0;
 
         _logger.Info("InstallQueue", $"Запуск очереди установки: элементов {total}, тихий режим при поддержке: {(options.PreferSilentWhenSupported ? "Да" : "Нет")}.");
+
+        void MarkPreparationStopped(InstallQueueItem item, int index)
+        {
+            item.Status = InstallItemStatus.StoppedBeforeStart;
+            item.StatusMessage = "Подготовка отменена пользователем до запуска";
+            item.CompletedAt = DateTime.Now;
+            item.ExitCode = null;
+            skipped++;
+            onItemUpdated?.Invoke(item);
+            RecordItemHistory(item, "Stopped");
+            ReportProgress(progress, index + 1, total, succeeded, failed, skipped, item, isRunning: true);
+        }
 
         try
         {
@@ -162,8 +186,9 @@ public sealed class InstallationQueueService : IInstallationQueueService
                     continue;
                 }
 
-                if (item.Entry.ParsedProgramType == ProgramType.Portable &&
-                    TryResolvePortableSource(item.Entry, out string? portableSource))
+                ProgramType requestedType = GetRequestedType(item);
+                if (requestedType == ProgramType.Portable &&
+                    TryResolvePortableSource(item, out string? portableSource))
                 {
                     item.Status = InstallItemStatus.Running;
                     item.StartedAt = DateTime.Now;
@@ -177,8 +202,19 @@ public sealed class InstallationQueueService : IInstallationQueueService
                         desktop = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Desktop");
                     }
 
+                    var copyProgress = new Progress<PortableDeploymentProgress>(p =>
+                    {
+                        if (item.Status != InstallItemStatus.Running) return;
+                        item.StatusMessage = $"Копирование Portable: {ByteSizeFormatter.Format(p.CopiedBytes)} / {ByteSizeFormatter.Format(p.TotalBytes)} ({p.CopiedFiles}/{p.TotalFiles})";
+                        onItemUpdated?.Invoke(item);
+                    });
                     PortableDeploymentResult deployment = await Task.Run(() =>
-                        PortableDeploymentService.Deploy(portableSource!, desktop, item.Entry.Name)).ConfigureAwait(false);
+                        PortableDeploymentService.Deploy(portableSource!, desktop, item.Entry.Name, copyProgress, preparationToken)).ConfigureAwait(false);
+                    if (!deployment.IsSuccess && _stopRequested)
+                    {
+                        MarkPreparationStopped(item, i);
+                        continue;
+                    }
                     item.CompletedAt = DateTime.Now;
                     item.ExitCode = deployment.IsSuccess ? 0 : null;
                     item.Status = deployment.IsSuccess ? InstallItemStatus.Succeeded : InstallItemStatus.Failed;
@@ -193,12 +229,24 @@ public sealed class InstallationQueueService : IInstallationQueueService
                     continue;
                 }
 
-                string? exePath = ResolveExecutable(item);
+                string? exePath = ResolveExecutable(item, requestedType, out bool ambiguous);
+                if (ambiguous)
+                {
+                    item.Status = InstallItemStatus.SkippedMissing;
+                    item.StatusMessage = "Найдено несколько подходящих файлов. Выберите нужный вариант вручную.";
+                    item.CompletedAt = DateTime.Now;
+                    skipped++;
+                    onItemUpdated?.Invoke(item);
+                    RecordItemHistory(item, "AmbiguousExecutable");
+                    ReportProgress(progress, i + 1, total, succeeded, failed, skipped, item, isRunning: true);
+                    continue;
+                }
                 bool resolvedByDownload = false;
                 string? downloadedExecutableHash = null;
                 if ((string.IsNullOrWhiteSpace(exePath) || !File.Exists(exePath)) &&
                     options.DownloadMissingFromOfficialSources &&
-                    _missingDownloader is not null)
+                    _missingDownloader is not null && requestedType == item.Entry.ParsedProgramType &&
+                    string.IsNullOrWhiteSpace(item.OverrideExecutableRelativePath))
                 {
                     item.Status = InstallItemStatus.Running;
                     item.StartedAt = DateTime.Now;
@@ -215,20 +263,32 @@ public sealed class InstallationQueueService : IInstallationQueueService
                         onItemUpdated?.Invoke(item);
                     });
 
-                    BatchDownloadItemResult dlRes = await _missingDownloader.DownloadSingleMissingAsync(
-                        item.Entry,
-                        src,
-                        new BatchDownloadOptions(AutoExtractPortableZips: options.AutoExtractPortableZips),
-                        dlProg).ConfigureAwait(false);
+                    BatchDownloadItemResult dlRes;
+                    try
+                    {
+                        dlRes = await _missingDownloader.DownloadSingleMissingAsync(
+                            item.Entry, src, new BatchDownloadOptions(AutoExtractPortableZips: options.AutoExtractPortableZips),
+                            dlProg, preparationToken).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException) when (_stopRequested)
+                    {
+                        MarkPreparationStopped(item, i);
+                        continue;
+                    }
+                    if (_stopRequested || preparationToken.IsCancellationRequested)
+                    {
+                        MarkPreparationStopped(item, i);
+                        continue;
+                    }
 
                     if (dlRes.IsSuccess && !string.IsNullOrWhiteSpace(dlRes.ResolvedExecutablePath) &&
                         !FileVerificationService.IsArchiveContainer(dlRes.ResolvedExecutablePath) &&
-                        File.Exists(dlRes.ResolvedExecutablePath))
+                        File.Exists(dlRes.ResolvedExecutablePath) && MatchesRequestedStorage(dlRes.ResolvedExecutablePath, requestedType))
                     {
                         exePath = dlRes.ResolvedExecutablePath;
                         if (!string.IsNullOrWhiteSpace(exePath))
                         {
-                            ApplyVariantMetadataForResolvedPath(item, exePath);
+                            ApplyVariantMetadataForResolvedPath(item, exePath, requestedType);
                         }
                         resolvedByDownload = dlRes.Status == BatchDownloadItemStatus.Downloaded;
                         downloadedExecutableHash = dlRes.ExpectedSha256;
@@ -309,7 +369,12 @@ public sealed class InstallationQueueService : IInstallationQueueService
                         verification = await _verification.VerifyFileAsync(
                             exePath,
                             string.IsNullOrWhiteSpace(expectedSha) ? null : expectedSha,
-                            expectedPublisher).ConfigureAwait(false);
+                            expectedPublisher, preparationToken).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException) when (_stopRequested)
+                    {
+                        MarkPreparationStopped(item, i);
+                        continue;
                     }
                     catch (Exception ex)
                     {
@@ -328,6 +393,11 @@ public sealed class InstallationQueueService : IInstallationQueueService
                             TrustDiagnostic: ex.Message);
                     }
 
+                    if (_stopRequested)
+                    {
+                        MarkPreparationStopped(item, i);
+                        continue;
+                    }
                     item.VerificationResult = verification;
                     FileSecurityAssessment assessment = SecurityGatePolicy.Evaluate(
                         verification,
@@ -384,6 +454,12 @@ public sealed class InstallationQueueService : IInstallationQueueService
                     {
                         _logger.Info("InstallQueue", $"Проверка безопасности пройдена для «{item.Entry.Name}»: {verification.Summary}");
                     }
+                }
+
+                if (_stopRequested)
+                {
+                    MarkPreparationStopped(item, i);
+                    continue;
                 }
 
                 string workingDir = ResolveWorkingDirectory(item.Entry, exePath);
@@ -460,6 +536,12 @@ public sealed class InstallationQueueService : IInstallationQueueService
                     RunAsAdmin: elevate,
                     CaptureOutput: false);
 
+                // Last boundary before execution. A stop during preparation must not start an installer.
+                if (_stopRequested)
+                {
+                    MarkPreparationStopped(item, i);
+                    continue;
+                }
                 ProcessRunResult runResult = await _runner.RunAndWaitAsync(request).ConfigureAwait(false);
                 item.CompletedAt = DateTime.Now;
                 item.ExitCode = runResult.ExitCode;
@@ -472,7 +554,11 @@ public sealed class InstallationQueueService : IInstallationQueueService
         }
         finally
         {
-            Interlocked.Exchange(ref _runningState, 0);
+            lock (_runLock)
+            {
+                _preparationCancellation = null;
+                Volatile.Write(ref _runningState, 0);
+            }
         }
 
         var finalProgress = new InstallQueueProgress(
@@ -497,26 +583,17 @@ public sealed class InstallationQueueService : IInstallationQueueService
         {
             try
             {
-                if (!File.Exists(_paths.InstallHistoryPath))
-                {
-                    return [];
-                }
-
-                string json = File.ReadAllText(_paths.InstallHistoryPath);
-                if (string.IsNullOrWhiteSpace(json))
-                {
-                    return [];
-                }
-
-                InstallHistoryConfig? parsed = JsonSerializer.Deserialize<InstallHistoryConfig>(json, ReadOptions);
-                return parsed?.Records is { Count: > 0 }
-                    ? parsed.Records.AsReadOnly()
-                    : [];
+                string? json = _historySafety.Read(_paths.InstallHistoryPath, _paths.BaseDirectory);
+                if (json is null) return [];
+                InstallHistoryConfig parsed = ConfigFileSafety<InstallHistoryConfig>.Parse(json, ReadOptions, "records");
+                _historySafety.Remember(parsed);
+                return parsed.Records.AsReadOnly();
             }
             catch (Exception ex)
             {
+                _historySafety.Block();
                 _logger.Warn("InstallHistory", $"Не удалось прочитать install-history.json: {ex.Message}");
-                return [];
+                return _historySafety.LastGoodOr(() => new InstallHistoryConfig()).Records.AsReadOnly();
             }
         }
     }
@@ -532,29 +609,21 @@ public sealed class InstallationQueueService : IInstallationQueueService
                 Directory.CreateDirectory(_paths.LogsDirectory);
                 var records = new List<InstallHistoryRecord> { record };
 
-                if (File.Exists(_paths.InstallHistoryPath))
+                // Do not discard existing history after a transient I/O failure or corruption.
+                string? existing = _historySafety.Read(_paths.InstallHistoryPath, _paths.BaseDirectory);
+                if (existing is not null)
                 {
-                    try
-                    {
-                        string existing = File.ReadAllText(_paths.InstallHistoryPath);
-                        InstallHistoryConfig? parsed = JsonSerializer.Deserialize<InstallHistoryConfig>(existing, ReadOptions);
-                        if (parsed?.Records is not null)
-                        {
-                            records.AddRange(parsed.Records.Take(MaxHistoryRecords - 1));
-                        }
-                    }
-                    catch
-                    {
-                        // Keep the new record even if an older history file was malformed.
-                    }
+                    InstallHistoryConfig parsed = ConfigFileSafety<InstallHistoryConfig>.Parse(existing, ReadOptions, "records");
+                    records.AddRange(parsed.Records.Take(MaxHistoryRecords - 1));
                 }
-
                 var payload = new InstallHistoryConfig { Records = records };
                 string json = JsonSerializer.Serialize(payload, WriteOptions) + Environment.NewLine;
                 AtomicFileWriter.WriteAllText(_paths.InstallHistoryPath, json);
+                _historySafety.Remember(payload);
             }
             catch (Exception ex)
             {
+                _historySafety.Block();
                 _logger.Warn("InstallHistory", $"Не удалось сохранить запись в install-history.json: {ex.Message}");
             }
         }
@@ -570,6 +639,7 @@ public sealed class InstallationQueueService : IInstallationQueueService
                 var payload = new InstallHistoryConfig { Records = [] };
                 string json = JsonSerializer.Serialize(payload, WriteOptions) + Environment.NewLine;
                 AtomicFileWriter.WriteAllText(_paths.InstallHistoryPath, json);
+                _historySafety.Remember(payload);
                 _logger.Info("InstallHistory", "История установок очищена пользователем.");
                 errorMessage = null;
                 return true;
@@ -582,148 +652,140 @@ public sealed class InstallationQueueService : IInstallationQueueService
         }
     }
 
-    private bool TryResolvePortableSource(AppEntry entry, out string? sourceFolder)
+    private bool TryResolvePortableSource(InstallQueueItem item, out string? sourceFolder)
     {
         sourceFolder = null;
-        var configuredPaths = new List<string?> { entry.Path, entry.MainExecutable };
-        if (entry.Variants is not null)
+        // A directory alone does not mean a portable program is present. Resolve the actual
+        // same-identity executable first; don't hunt parent directories for arbitrary Portable folders.
+        string? executable = ResolveExecutable(item, ProgramType.Portable, out bool ambiguous);
+        if (ambiguous || executable is null || !File.Exists(executable)) return false;
+        string? candidate = Path.GetDirectoryName(executable);
+        for (int depth = 0; depth < 5 && candidate is not null; depth++)
         {
-            foreach (AppVariant variant in entry.Variants)
+            if (string.Equals(Path.GetFileName(candidate), "Portable", StringComparison.OrdinalIgnoreCase))
             {
-                if (variant.ParsedProgramType == ProgramType.Portable)
-                {
-                    configuredPaths.Add(variant.Path);
-                    configuredPaths.Add(variant.MainExecutable);
-                }
+                sourceFolder = candidate;
+                return true;
             }
+            candidate = Path.GetDirectoryName(candidate);
         }
-
-        foreach (string? configuredPath in configuredPaths)
-        {
-            string? resolved = _paths.TryResolvePath(configuredPath);
-            if (string.IsNullOrWhiteSpace(resolved)) continue;
-            string candidate = Path.GetFullPath(resolved);
-            if (File.Exists(candidate) ||
-                (!Directory.Exists(candidate) && Path.GetExtension(candidate).Equals(".exe", StringComparison.OrdinalIgnoreCase)))
-            {
-                candidate = Path.GetDirectoryName(candidate) ?? candidate;
-            }
-
-            for (int depth = 0; depth < 5 && !string.IsNullOrWhiteSpace(candidate); depth++)
-            {
-                if (string.Equals(Path.GetFileName(candidate), "Portable", StringComparison.OrdinalIgnoreCase) &&
-                    Directory.Exists(candidate))
-                {
-                    sourceFolder = candidate;
-                    return true;
-                }
-
-                string possiblePortable = Path.Combine(candidate, "Portable");
-                if (Directory.Exists(possiblePortable))
-                {
-                    sourceFolder = possiblePortable;
-                    return true;
-                }
-
-                string? parent = Path.GetDirectoryName(candidate);
-                if (string.Equals(parent, candidate, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
-                    break;
-                candidate = parent ?? string.Empty;
-            }
-        }
-
         return false;
     }
 
-    private string? ResolveExecutable(InstallQueueItem item)
+    private ProgramType GetRequestedType(InstallQueueItem item)
     {
         if (!string.IsNullOrWhiteSpace(item.OverrideExecutableRelativePath))
         {
             string? overridden = _paths.TryResolvePath(item.OverrideExecutableRelativePath);
-            if (!string.IsNullOrWhiteSpace(overridden))
+            if (overridden is not null)
             {
-                ApplyVariantMetadataForResolvedPath(item, overridden);
+                AppVariant? exact = item.Entry.GetEffectiveVariants().FirstOrDefault(v =>
+                    PathsEqual(ResolveVariantExecutablePath(v), overridden));
+                if (exact is not null) return exact.ParsedProgramType;
+                if (item.Entry.ParsedProgramType == ProgramType.Package) return ProgramType.Package;
+                if (StorageType(overridden) is { } storage) return storage;
             }
+        }
+        return item.Entry.IsBrowser ? ProgramType.Installer : item.Entry.ParsedProgramType;
+    }
+
+    private string? ResolveExecutable(InstallQueueItem item, ProgramType requestedType, out bool ambiguous)
+    {
+        ambiguous = false;
+        var variants = item.Entry.GetEffectiveVariants();
+        var matching = variants.Where(v => v.ParsedProgramType == requestedType).ToArray();
+        if (!string.IsNullOrWhiteSpace(item.OverrideExecutableRelativePath))
+        {
+            string? overridden = _paths.TryResolvePath(item.OverrideExecutableRelativePath);
+            if (overridden is null || !File.Exists(overridden) || !MatchesRequestedStorage(overridden, requestedType)) return null;
+            // Explicit override must still be a currently recognized file of this app, not a
+            // stale path from another app or drive. Package sub-items are intentionally selectable.
+            var snap = _availability.Inspect(item.Entry, includeFileVersion: false);
+            bool recognized = matching.Any(v => PathsEqual(ResolveVariantExecutablePath(v), overridden)) ||
+                item.Entry.AdditionalExecutables.Any(p => PathsEqual(_paths.TryResolvePath(p), overridden)) ||
+                PathsEqual(SnapshotPath(snap, requestedType), overridden) ||
+                (requestedType == ProgramType.Package && snap.DiscoveredPackageExecutables.Any(p =>
+                    PathsEqual(_paths.TryResolvePath(p), overridden)));
+            if (!recognized) return null;
+            ApplyVariantMetadataForResolvedPath(item, overridden, requestedType);
             return overridden;
         }
 
-        bool preferInstaller = item.Entry.ParsedProgramType == ProgramType.Installer || item.Entry.IsBrowser;
-
-        // Prefer the explicit canonical MainExecutable first so a stray/alphabetically-earlier EXE
-        // inside the same Installer/ folder can never silently hijack execution.
-        if (!string.IsNullOrWhiteSpace(item.Entry.MainExecutable))
+        // An existing explicit primary wins, but only for its requested variant.
+        if (variants[0].ParsedProgramType == requestedType && ResolveVariantExecutablePath(variants[0]) is { } main)
         {
-            string? explicitMain = _paths.TryResolvePath(item.Entry.MainExecutable);
-            if (!string.IsNullOrWhiteSpace(explicitMain) && File.Exists(explicitMain))
-            {
-                ApplyVariantMetadataForResolvedPath(item, explicitMain);
-                // If primary is not the preferred type but a preferred-type variant exists, use it.
-                if (preferInstaller && item.Entry.ParsedProgramType != ProgramType.Installer)
-                {
-                    string? preferred = ResolvePreferredVariantExecutable(item, preferInstaller);
-                    if (!string.IsNullOrWhiteSpace(preferred))
-                    {
-                        ApplyVariantMetadataForResolvedPath(item, preferred);
-                        return preferred;
-                    }
-                }
-                return explicitMain;
-            }
+            ApplyVariantMetadataForResolvedPath(item, main, requestedType);
+            return main;
         }
 
-        // Next check explicit declared legacy aliases (e.g. StarDesk.exe, OfficeProPlus.exe, torbrowser-install-win64.exe).
-        foreach (string alias in item.Entry.AdditionalExecutables)
+        // Aliases are explicitly configured, not searched across environments. A basename match alone
+        // is not an alias. Multiple candidates require explicit choice unless the primary exists.
+        string[] aliases = item.Entry.ParsedProgramType == requestedType
+            ? item.Entry.AdditionalExecutables.Select(_paths.TryResolvePath)
+                .Where(path => path is not null && File.Exists(path) &&
+                    MatchesRequestedStorage(path, requestedType))
+                .Select(path => path!).Distinct(PathComparer).ToArray()
+            : [];
+        string[] alternatePaths = matching.Skip(variants[0].ParsedProgramType == requestedType ? 1 : 0)
+            .Select(ResolveVariantExecutablePath).Where(p => p is not null).Select(p => p!)
+            .Distinct(PathComparer).ToArray();
+        string[] explicitCandidates = aliases.Concat(alternatePaths).Distinct(PathComparer).ToArray();
+        if (explicitCandidates.Length > 1)
         {
-            if (string.IsNullOrWhiteSpace(alias)) continue;
-            string? resolvedAlias = _paths.TryResolvePath(alias);
-            if (!string.IsNullOrWhiteSpace(resolvedAlias) && File.Exists(resolvedAlias))
-            {
-                ApplyVariantMetadataForResolvedPath(item, resolvedAlias);
-                return resolvedAlias;
-            }
+            ambiguous = true;
+            return null;
+        }
+        if (explicitCandidates.Length == 1)
+        {
+            string path = explicitCandidates[0];
+            ApplyVariantMetadataForResolvedPath(item, path, requestedType);
+            return path;
         }
 
-        // Try variants (supports entries where primary is missing but an alternative exists).
-        string? fromVariant = ResolvePreferredVariantExecutable(item, preferInstaller);
-        if (!string.IsNullOrWhiteSpace(fromVariant))
-        {
-            ApplyVariantMetadataForResolvedPath(item, fromVariant);
-            return fromVariant;
-        }
-
-        var snap = _availability.Inspect(item.Entry);
-        string? fromSnapshot = preferInstaller
-            ? (snap.InstallerExecutablePath ?? snap.ResolvedPrimaryExecutable)
-            : snap.ResolvedPrimaryExecutable;
-
-        if (!string.IsNullOrWhiteSpace(fromSnapshot))
-        {
-            ApplyVariantMetadataForResolvedPath(item, fromSnapshot);
-        }
-
+        // Availability may recognize a versioned filename in the correct app/variant folder.
+        // Never substitute another variant, even if it is the only one available.
+        var available = _availability.Inspect(item.Entry, includeFileVersion: false);
+        string? fromSnapshot = SnapshotPath(available, requestedType);
+        if (fromSnapshot is null || !File.Exists(fromSnapshot) || !MatchesRequestedStorage(fromSnapshot, requestedType)) return null;
+        ApplyVariantMetadataForResolvedPath(item, fromSnapshot, requestedType);
         return fromSnapshot;
     }
 
-    private string? ResolvePreferredVariantExecutable(InstallQueueItem item, bool preferInstaller)
+    private static string? SnapshotPath(AppAvailabilitySnapshot snap, ProgramType requestedType) => requestedType switch
     {
-        var variants = item.Entry.GetEffectiveVariants();
-        // Prefer requested type, then any available.
-        foreach (bool passPreferred in new[] { true, false })
-        {
-            foreach (AppVariant variant in variants)
-            {
-                bool isInstaller = variant.ParsedProgramType == ProgramType.Installer;
-                if (passPreferred && preferInstaller != isInstaller) continue;
+        ProgramType.Installer => snap.InstallerExecutablePath,
+        ProgramType.Portable => snap.PortableExecutablePath,
+        _ => snap.ResolvedPrimaryExecutable
+    };
 
-                string? candidate = ResolveVariantExecutablePath(variant);
-                if (!string.IsNullOrWhiteSpace(candidate) && File.Exists(candidate))
-                {
-                    return candidate;
-                }
-            }
-        }
+    private static StringComparer PathComparer => OperatingSystem.IsWindows()
+        ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
+    private static bool PathsEqual(string? first, string? second) => first is not null && second is not null &&
+        PathComparer.Equals(Path.GetFullPath(first), Path.GetFullPath(second));
+
+    private ProgramType? StorageType(string path)
+    {
+        string relative = Path.GetRelativePath(_paths.ProgramsDirectory, path);
+        if (Path.IsPathRooted(relative) || relative == ".." ||
+            relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)) return null;
+        string[] segments = relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        int storageIndex = segments.Length > 0 && LumaToolKit.Core.Utilities.CategoryCatalog.IsProfileSegment(segments[0]) ? 3 : 2;
+        if (segments.Length <= storageIndex + 1) return null;
+        string leaf = segments[storageIndex];
+        if (leaf.Equals("Installer", StringComparison.OrdinalIgnoreCase)) return ProgramType.Installer;
+        if (leaf.Equals("Portable", StringComparison.OrdinalIgnoreCase)) return ProgramType.Portable;
+        if (leaf.Equals("Package", StringComparison.OrdinalIgnoreCase)) return ProgramType.Package;
         return null;
+    }
+
+    private bool MatchesRequestedStorage(string path, ProgramType requestedType)
+    {
+        ProgramType? physical = StorageType(path);
+        // Office packages may intentionally live in an Installer subfolder; a Portable binary
+        // must never be treated as an installer or package merely because its name matches.
+        return requestedType == ProgramType.System || physical is null || physical == requestedType ||
+            (requestedType == ProgramType.Package && physical == ProgramType.Installer);
     }
 
     private string? ResolveVariantExecutablePath(AppVariant variant)
@@ -731,49 +793,35 @@ public sealed class InstallationQueueService : IInstallationQueueService
         if (!string.IsNullOrWhiteSpace(variant.MainExecutable))
         {
             string? main = _paths.TryResolvePath(variant.MainExecutable);
-            if (!string.IsNullOrWhiteSpace(main) && File.Exists(main)) return main;
+            if (!string.IsNullOrWhiteSpace(main) && File.Exists(main) && MatchesRequestedStorage(main, variant.ParsedProgramType)) return main;
         }
 
         if (!string.IsNullOrWhiteSpace(variant.Path))
         {
             string? path = _paths.TryResolvePath(variant.Path);
-            if (!string.IsNullOrWhiteSpace(path) && File.Exists(path)) return path;
+            if (!string.IsNullOrWhiteSpace(path) && File.Exists(path) && MatchesRequestedStorage(path, variant.ParsedProgramType)) return path;
         }
 
         return null;
     }
 
-    private void ApplyVariantMetadataForResolvedPath(InstallQueueItem item, string resolvedPath)
+    private void ApplyVariantMetadataForResolvedPath(InstallQueueItem item, string resolvedPath, ProgramType requestedType)
     {
-        AppVariant? match = null;
-        foreach (AppVariant variant in item.Entry.GetEffectiveVariants())
+        var matching = item.Entry.GetEffectiveVariants().Where(v => v.ParsedProgramType == requestedType).ToArray();
+        AppVariant[] exact = matching.Where(v => PathsEqual(ResolveVariantExecutablePath(v), resolvedPath)).ToArray();
+        AppVariant? match = exact.Length == 1 ? exact[0] : null;
+        if (match is null && exact.Length == 0)
         {
-            string? candidate = ResolveVariantExecutablePath(variant);
-            if (!string.IsNullOrWhiteSpace(candidate) &&
-                string.Equals(Path.GetFullPath(candidate), Path.GetFullPath(resolvedPath), StringComparison.OrdinalIgnoreCase))
-            {
-                match = variant;
-                break;
-            }
+            // Versioned executable/fallback alias: use metadata only when exactly one configured
+            // variant of the requested type could own the file. Never borrow another type's flags.
+            if (matching.Length == 1) match = matching[0];
         }
 
-        // Fallback: if we couldn't match by exact path, use primary entry metadata.
-        match ??= new AppVariant
-        {
-            ProgramType = item.Entry.ProgramType,
-            Path = item.Entry.Path,
-            MainExecutable = item.Entry.MainExecutable,
-            Arguments = item.Entry.Arguments,
-            SilentArguments = item.Entry.SilentArguments,
-            SupportsSilentInstall = item.Entry.SupportsSilentInstall,
-            RunAsAdmin = item.Entry.RunAsAdmin
-        };
-
-        item.ResolvedVariantProgramType = match.ProgramType;
-        item.ResolvedVariantArguments = match.Arguments ?? string.Empty;
-        item.ResolvedVariantSilentArguments = match.SilentArguments ?? string.Empty;
-        item.ResolvedVariantSupportsSilentInstall = match.SupportsSilentInstall;
-        item.ResolvedVariantRunAsAdmin = match.RunAsAdmin ?? (match.ParsedProgramType == ProgramType.Installer);
+        item.ResolvedVariantProgramType = ProgramTypeHelper.ToKey(requestedType);
+        item.ResolvedVariantArguments = match?.Arguments ?? string.Empty;
+        item.ResolvedVariantSilentArguments = match?.SilentArguments ?? string.Empty;
+        item.ResolvedVariantSupportsSilentInstall = match?.SupportsSilentInstall ?? false;
+        item.ResolvedVariantRunAsAdmin = match?.RunAsAdmin ?? false;
     }
 
     private string ResolveWorkingDirectory(AppEntry entry, string resolvedExePath)

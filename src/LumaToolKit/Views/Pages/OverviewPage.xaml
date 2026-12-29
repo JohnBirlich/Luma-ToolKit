@@ -293,7 +293,7 @@
 
                                     <StackPanel Margin="0,8,0,0"
                                                 Visibility="{Binding HasEmptyProgramFolders, Converter={StaticResource BoolToVisibilityConverter}}">
-                                        <TextBlock Text="{Binding EmptyProgramFolderCount, StringFormat='Папки без приложений ({0}):'}"
+                                        <TextBlock Text="{Binding EmptyProgramFolderCount, StringFormat='Папки без запускаемых файлов ({0}):'}"
                                                    FontSize="10.5" FontWeight="SemiBold"
                                                    Foreground="{DynamicResource BrushWarningSoft}" Margin="0,0,0,4" />
                                         <ItemsControl ItemsSource="{Binding EmptyProgramFoldersSafe}">

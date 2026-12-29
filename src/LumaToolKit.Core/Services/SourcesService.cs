@@ -26,6 +26,7 @@ public sealed class SourcesService : ISourcesService
 
     private readonly IPathService _paths;
     private readonly ILoggerService _logger;
+    private readonly ConfigFileSafety<SourcesConfig> _safety = new();
 
     public SourcesService(IPathService paths, ILoggerService logger)
     {
@@ -36,33 +37,27 @@ public sealed class SourcesService : ISourcesService
     public SourcesConfig Load(out string? warningMessage)
     {
         string path = _paths.SourcesConfigPath;
-        if (!File.Exists(path))
-        {
-            var empty = new SourcesConfig { SchemaVersion = SourcesConfig.CurrentSchemaVersion };
-            if (Save(empty, out string? err))
-            {
-                _logger.Info("Sources", "Файл sources.json не найден — создан новый пустой список источников.");
-                warningMessage = null;
-            }
-            else
-            {
-                warningMessage = $"Не удалось создать sources.json: {err}";
-                _logger.Warn("Sources", warningMessage);
-            }
-
-            return empty;
-        }
-
         try
         {
-            string json = File.ReadAllText(path);
-            if (string.IsNullOrWhiteSpace(json))
+            string? json = _safety.Read(path, _paths.BaseDirectory);
+            if (json is null)
             {
-                warningMessage = null;
-                return new SourcesConfig { SchemaVersion = SourcesConfig.CurrentSchemaVersion };
+                var empty = new SourcesConfig { SchemaVersion = SourcesConfig.CurrentSchemaVersion };
+                if (Save(empty, out string? err))
+                {
+                    _logger.Info("Sources", "Файл sources.json не найден — создан новый пустой список источников.");
+                    warningMessage = null;
+                }
+                else
+                {
+                    warningMessage = $"Не удалось создать sources.json: {err}";
+                    _logger.Warn("Sources", warningMessage);
+                }
+
+                return empty;
             }
 
-            SourcesConfig? parsed = JsonSerializer.Deserialize<SourcesConfig>(json, ReadOptions);
+            SourcesConfig parsed = ConfigFileSafety<SourcesConfig>.Parse(json, ReadOptions, "sources");
             if (parsed?.Sources is null)
             {
                 throw new JsonException("Корневой объект sources.json должен содержать массив \"sources\".");
@@ -109,7 +104,7 @@ public sealed class SourcesService : ISourcesService
 
             warningMessage = null;
             _logger.Info("Sources", $"Загружено источников из sources.json: {clean.Count}.");
-            return new SourcesConfig
+            var normalized = new SourcesConfig
             {
                 SchemaVersion = SourcesConfig.CurrentSchemaVersion,
                 Sources = clean,
@@ -117,25 +112,31 @@ public sealed class SourcesService : ISourcesService
                     ? new Dictionary<string, System.Text.Json.JsonElement>(parsed.ExtensionData)
                     : null
             };
+            _safety.Remember(normalized);
+            return normalized;
         }
         catch (JsonException ex)
         {
+            _safety.Block();
             TryBackupCorrupted(path);
             warningMessage = $"Повреждён sources.json ({ex.Message}).";
             _logger.Error("Sources", warningMessage, ex);
-            return new SourcesConfig { SchemaVersion = SourcesConfig.CurrentSchemaVersion };
+            return _safety.LastGoodOr(() => new SourcesConfig { SchemaVersion = SourcesConfig.CurrentSchemaVersion });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            _safety.Block();
             warningMessage = $"Ошибка чтения sources.json: {ex.Message}";
             _logger.Error("Sources", warningMessage, ex);
-            return new SourcesConfig { SchemaVersion = SourcesConfig.CurrentSchemaVersion };
+            return _safety.LastGoodOr(() => new SourcesConfig { SchemaVersion = SourcesConfig.CurrentSchemaVersion });
         }
     }
 
     public bool Save(SourcesConfig config, out string? errorMessage)
     {
         ArgumentNullException.ThrowIfNull(config);
+        if (!_safety.CanWrite(_paths.SourcesConfigPath, _paths.BaseDirectory, ReadOptions, "sources", out errorMessage))
+            return false;
 
         try
         {
@@ -183,6 +184,7 @@ public sealed class SourcesService : ISourcesService
 
             string json = JsonSerializer.Serialize(sanitized, WriteOptions) + Environment.NewLine;
             AtomicFileWriter.WriteAllText(_paths.SourcesConfigPath, json);
+            _safety.Remember(sanitized);
             errorMessage = null;
             return true;
         }
@@ -193,6 +195,9 @@ public sealed class SourcesService : ISourcesService
             return false;
         }
     }
+
+    // Online import may compensate a successful write by restoring the original bytes.
+    internal void ForgetAfterRollback() => _safety.Forget();
 
     public SourceEntry? FindById(SourcesConfig config, string? sourceId)
     {

@@ -30,8 +30,20 @@ public static class UsbToolPathResolver
 
     private static string? FirstExisting(params string[] paths) => paths.FirstOrDefault(path => File.Exists(path));
 
-    private static string? FirstMatching(string folder, string pattern) =>
-        Directory.Exists(folder)
-            ? Directory.EnumerateFiles(folder, pattern, SearchOption.TopDirectoryOnly).FirstOrDefault()
-            : null;
+    private static string? FirstMatching(string folder, string pattern)
+    {
+        if (!Directory.Exists(folder)) return null;
+        try
+        {
+            string[] matches = Directory.EnumerateFiles(folder, pattern, new EnumerationOptions
+            {
+                AttributesToSkip = FileAttributes.ReparsePoint,
+                IgnoreInaccessible = true,
+                MatchCasing = MatchCasing.CaseInsensitive
+            }).Take(2).ToArray();
+            return matches.Length == 1 ? matches[0] : null;
+        }
+        catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
+    }
 }

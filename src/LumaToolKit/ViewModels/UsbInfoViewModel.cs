@@ -35,6 +35,8 @@ public sealed class UsbInfoViewModel : ObservableObject
     private string _errorMessage = string.Empty;
     private string _feedbackText = string.Empty;
     private int _missingFoldersCount;
+    private string? _mediaStamp;
+    private bool _isLoading;
 
     public UsbInfoViewModel(
         IDriveMonitorService driveMonitor,
@@ -47,9 +49,9 @@ public sealed class UsbInfoViewModel : ObservableObject
         _launcher = launcher;
         _onFoldersCreated = onFoldersCreated;
 
-        RefreshCommand = new RelayCommand(LoadStatus);
-        CreateMissingFoldersCommand = new RelayCommand(CreateMissingFolders, () => HasMissingFolders && IsAvailable);
-        OpenUsbRootCommand = new RelayCommand(() => OpenFolder(_paths.UsbContainerDirectory));
+        RefreshCommand = new AsyncRelayCommand(LoadStatusAsync, () => !_isLoading);
+        CreateMissingFoldersCommand = new AsyncRelayCommand(CreateMissingFoldersAsync, () => HasMissingFolders && IsAvailable && !_isLoading);
+        OpenUsbRootCommand = new RelayCommand(() => OpenFolder(_paths.ActiveStorageRoot));
         OpenProgramsCommand = new RelayCommand(() => OpenFolder(_paths.ProgramsDirectory));
         OpenRufusCommand = new RelayCommand(() => { if (_rufusPath != null) _launcher.OpenFolderInExplorer(Path.GetDirectoryName(_rufusPath) ?? _paths.UsbContainerDirectory, _rufusPath, out _); }, () => HasRufus);
         OpenVentoyCommand = new RelayCommand(() => { if (_ventoyPath != null) _launcher.OpenFolderInExplorer(Path.GetDirectoryName(_ventoyPath) ?? _paths.UsbContainerDirectory, _ventoyPath, out _); }, () => HasVentoy);
@@ -57,7 +59,7 @@ public sealed class UsbInfoViewModel : ObservableObject
         LaunchVentoyCommand = new RelayCommand(() => LaunchTool(_ventoyPath, "Ventoy"), () => HasVentoy);
         CloseCommand = new RelayCommand(() => CloseRequested?.Invoke());
 
-        LoadStatus();
+        _ = LoadStatusAsync();
     }
 
     public event Action? CloseRequested;
@@ -212,10 +214,46 @@ public sealed class UsbInfoViewModel : ObservableObject
     public ICommand OpenProgramsCommand { get; }
     public ICommand CloseCommand { get; }
 
-    private void LoadStatus()
+    private async Task LoadStatusAsync()
     {
-        DriveStatusInfo info = _driveMonitor.GetStatus(includeDetails: true);
+        if (_isLoading) return;
+        _isLoading = true;
+        RelayCommand.RaiseCanExecuteChanged();
+        try
+        {
+            IsAvailable = false;
+            _rufusPath = null;
+            _ventoyPath = null;
+            OnPropertyChanged(nameof(HasRufus));
+            OnPropertyChanged(nameof(HasVentoy));
+            var result = await Task.Run(() =>
+            {
+                DriveStatusInfo status = _driveMonitor.GetStatus(includeDetails: true);
+                var tools = status.IsAvailable
+                    ? UsbToolPathResolver.Find([_paths.ProgramsDirectory], _paths.ActiveStorageRoot)
+                    : (RufusPath: (string?)null, VentoyPath: (string?)null);
+                return (Status: status, Tools: tools);
+            });
+            ApplyStatus(result.Status);
+            DetectUsbTools(result.Tools.RufusPath, result.Tools.VentoyPath);
+        }
+        catch (Exception ex)
+        {
+            FeedbackText = $"Не удалось проверить накопитель: {ex.Message}";
+        }
+        finally
+        {
+            _isLoading = false;
+            RelayCommand.RaiseCanExecuteChanged();
+        }
+    }
 
+    private static string MediaStamp(DriveStatusInfo info) =>
+        $"{info.IsAvailable}|{info.DriveRoot}|{info.VolumeLabel}|{info.FileSystem}|{info.TotalBytes}|{info.MediaIdentity}";
+
+    private void ApplyStatus(DriveStatusInfo info)
+    {
+        _mediaStamp = MediaStamp(info);
         IsAvailable = info.IsAvailable;
         DriveRoot = info.DriveRoot;
         VolumeLabel = info.VolumeLabel;
@@ -266,34 +304,12 @@ public sealed class UsbInfoViewModel : ObservableObject
         }
         MissingFoldersCount = missing;
 
-        DetectUsbTools();
     }
 
-    private void DetectUsbTools()
+    private void DetectUsbTools(string? rufusPath, string? ventoyPath)
     {
-        _rufusPath = null;
-        _ventoyPath = null;
-
-        try
-        {
-            string launcherRoot = _paths.UsbContainerDirectory;
-            string[] programsRoots =
-            [
-                _paths.ProgramsDirectory,
-                Path.Combine(launcherRoot, "Programs")
-            ];
-
-            // Prioritize the active storage library (which may be E:\Programs while
-            // the portable launcher itself resides under the user's Downloads folder).
-            (string? rufusPath, string? ventoyPath) = UsbToolPathResolver.Find(programsRoots, launcherRoot);
-            _rufusPath = rufusPath;
-            _ventoyPath = ventoyPath;
-        }
-        catch
-        {
-            // Detection is best-effort; removable-volume errors must not block the overview.
-        }
-
+        _rufusPath = rufusPath;
+        _ventoyPath = ventoyPath;
         RufusStatus = _rufusPath is not null ? $"Найден: {Path.GetFileName(_rufusPath)}" : "Не найден на USB";
         VentoyStatus = _ventoyPath is not null ? $"Найден: {Path.GetFileName(_ventoyPath)}" : "Не найден на USB";
         OnPropertyChanged(nameof(HasRufus));
@@ -304,6 +320,7 @@ public sealed class UsbInfoViewModel : ObservableObject
 
     private void LaunchTool(string? path, string name)
     {
+        if (!RevalidateMedium()) return;
         if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
         {
             FeedbackText = $"{name} не найден.";
@@ -326,16 +343,32 @@ public sealed class UsbInfoViewModel : ObservableObject
         }
     }
 
-    private void CreateMissingFolders()
+    private bool RevalidateMedium()
     {
-        int created = _driveMonitor.EnsureUsbFolderStructure(out string? error);
+        DriveStatusInfo current = _driveMonitor.GetStatus(includeDetails: false);
+        if (!_isLoading && current.IsAvailable && _mediaStamp == MediaStamp(current)) return true;
+        FeedbackText = "Накопитель изменился или недоступен. Обновите сведения.";
+        _ = LoadStatusAsync();
+        return false;
+    }
+
+    private async Task CreateMissingFoldersAsync()
+    {
+        if (!RevalidateMedium()) return;
+        var result = await Task.Run(() =>
+        {
+            int createdCount = _driveMonitor.EnsureUsbFolderStructure(out string? createError);
+            return (Created: createdCount, Error: createError);
+        });
+        int created = result.Created;
+        string? error = result.Error;
         if (error is not null)
         {
             FeedbackText = $"Ошибка создания папок: {error}";
             return;
         }
 
-        LoadStatus();
+        _ = LoadStatusAsync();
         FeedbackText = created > 0
             ? $"Создано недостающих папок: {created}."
             : "Все папки уже присутствуют.";

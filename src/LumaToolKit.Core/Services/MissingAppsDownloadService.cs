@@ -73,10 +73,11 @@ public sealed class MissingAppsDownloadService : IMissingAppsDownloadService
         // (do NOT skip populating USB browser installer merely because the browser is installed on C:\Program Files)
         if (!options.OverwriteExisting)
         {
-            var inspected = _availability.Inspect(app);
+            var inspected = _availability.Inspect(app, includeFileVersion: false);
             string? localExe = inspected.ResolvedPrimaryExecutable;
-            bool isOnStorageRoot = !string.IsNullOrWhiteSpace(localExe) &&
-                                   localExe.StartsWith(_paths.ActiveStorageRoot, StringComparison.OrdinalIgnoreCase);
+            string? localRelative = string.IsNullOrWhiteSpace(localExe) ? null : Path.GetRelativePath(_paths.ActiveStorageRoot, localExe);
+            bool isOnStorageRoot = localRelative is not null && !Path.IsPathRooted(localRelative) && localRelative != ".." &&
+                                   !localRelative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal);
             if (!string.IsNullOrWhiteSpace(localExe) && isOnStorageRoot && File.Exists(localExe))
             {
                 return new BatchDownloadItemResult(
@@ -270,15 +271,25 @@ public sealed class MissingAppsDownloadService : IMissingAppsDownloadService
                     exeExpectedSha = null;
                 }
 
+                bool includePayload = options.AutoExtractPortableZips;
+                string? selectionNote = null;
                 if (isZip)
                 {
-                    ZipExtractResult ex = await Task.Run(() => staging.Extract(_downloader), cancellationToken)
+                    ZipExtractResult ex = await Task.Run(() => staging.Extract(_downloader, cancellationToken), cancellationToken)
                         .ConfigureAwait(false);
                     if (ex.Success)
                     {
-                        string? matchedExe = ex.DiscoveredExecutables.FirstOrDefault(p =>
-                            string.Equals(Path.GetFileName(p), expectedExeName, StringComparison.OrdinalIgnoreCase))
-                            ?? ex.DiscoveredExecutables.FirstOrDefault();
+                        string? matchedExe = ZipInstallStaging.SelectUniquePrimary(ex.DiscoveredExecutables, expectedExeName);
+                        if (includePayload && matchedExe is null)
+                        {
+                            // A helper with a valid signature is not proof of the requested program's identity.
+                            // Preserve only the verified archive; never make ambiguous extracted binaries launchable.
+                            includePayload = false;
+                            selectionNote = ex.DiscoveredExecutables.Any(p => string.Equals(Path.GetFileName(p), expectedExeName, StringComparison.OrdinalIgnoreCase))
+                                ? "В архиве несколько одноимённых основных файлов; требуется ручной выбор."
+                                : "Основной файл по имени не найден; архив сохранён для ручного выбора.";
+                            _logger.Warn("BatchDownload", $"«{app.Name}»: {selectionNote}");
+                        }
 
                         var (primary, rejected) = await staging.VerifyPayloadAsync(
                             _verification, matchedExe, source.Publisher, cancellationToken).ConfigureAwait(false);
@@ -291,7 +302,7 @@ public sealed class MissingAppsDownloadService : IMissingAppsDownloadService
                             continue;
                         }
 
-                        if (options.AutoExtractPortableZips)
+                        if (includePayload)
                         {
                             extractedCount = ex.ExtractedFileCount;
                             if (matchedExe is not null)
@@ -314,7 +325,7 @@ public sealed class MissingAppsDownloadService : IMissingAppsDownloadService
                 }
 
                 await Task.Run(() => staging.Commit(options.OverwriteExisting, cancellationToken,
-                    includePayload: options.AutoExtractPortableZips), cancellationToken).ConfigureAwait(false);
+                    includePayload: includePayload), cancellationToken).ConfigureAwait(false);
                 string savedPath = staging.CommittedArchivePath;
                 resolvedExe = string.Equals(resolvedExe, dl.SavedFilePath, StringComparison.Ordinal)
                     ? savedPath : staging.CommittedExecutablePath(resolvedExe);
@@ -334,6 +345,7 @@ public sealed class MissingAppsDownloadService : IMissingAppsDownloadService
                         ? $"{cand.OriginLabel} ({sizeStr})"
                         : $"{cand.OriginLabel} ({sizeStr}) • {verifyNote}{unsignedHint}";
 
+                if (selectionNote is not null) okMsg += " • " + selectionNote;
                 _logger.Info("BatchDownload", $"«{app.Name}» загружено: {savedPath} ({okMsg})");
                 return new BatchDownloadItemResult(
                     app.Id,

@@ -133,16 +133,16 @@ public sealed partial class MainViewModel
 
         DownloadAllMissingInProfileCommand = new AsyncRelayCommand(
             DownloadAllMissingInProfileAsync,
-            () => !IsBatchDownloading);
+            () => IsDriveAvailable && CanStartStorageOperation());
         DownloadSelectedMissingCommand = new AsyncRelayCommand(
             DownloadSelectedMissingAsync,
-            () => !IsBatchDownloading);
+            () => IsDriveAvailable && CanStartStorageOperation());
         DownloadAllMissingCatalogCommand = new AsyncRelayCommand(
             DownloadAllMissingCatalogAsync,
-            () => !IsBatchDownloading);
+            () => IsDriveAvailable && CanStartStorageOperation());
         RetryFailedBatchDownloadsCommand = new AsyncRelayCommand(
             RetryFailedBatchDownloadsAsync,
-            () => !IsBatchDownloading && BatchResults.Any(r => r.Status == BatchDownloadItemStatus.Failed));
+            () => IsDriveAvailable && CanStartStorageOperation() && BatchResults.Any(r => r.Status == BatchDownloadItemStatus.Failed));
         CancelBatchDownloadCommand = new RelayCommand(
             () => _batchDownloadCts?.Cancel(),
             () => IsBatchDownloading && _batchDownloadCts is not null);
@@ -186,22 +186,24 @@ public sealed partial class MainViewModel
         return dict;
     }
 
-    private bool IsMissingOnStorageRoot(AppEntry entry)
+    private bool IsMissingOnStorageRoot(AppCardViewModel card)
     {
-        if (entry.ParsedProgramType == ProgramType.System) return false;
-        var inspected = _availability.Inspect(entry);
-        string? exe = inspected.ResolvedPrimaryExecutable;
-        if (string.IsNullOrWhiteSpace(exe)) return true;
-        bool onRoot = exe.StartsWith(_paths.ActiveStorageRoot, StringComparison.OrdinalIgnoreCase);
-        return !onRoot || !File.Exists(exe);
+        if (card.IsSystemApp) return false;
+        string? executable = card.ResolvedPath;
+        if (string.IsNullOrWhiteSpace(executable)) return true;
+        string relative = Path.GetRelativePath(_paths.ActiveStorageRoot, executable);
+        return Path.IsPathRooted(relative) || relative == ".." ||
+            relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) ||
+            relative.StartsWith(".." + Path.AltDirectorySeparatorChar, StringComparison.Ordinal) ||
+            !card.IsAvailable;
     }
 
     private Task DownloadAllMissingInProfileAsync()
     {
         var missing = _allCards
             .Where(c => c.Entry.BelongsToProfile(ActiveProfileKey))
-            .Select(c => c.Entry)
             .Where(IsMissingOnStorageRoot)
+            .Select(c => c.Entry.Clone())
             .ToArray();
 
         return RunConfirmedBatchDownloadAsync(
@@ -214,13 +216,13 @@ public sealed partial class MainViewModel
         var selected = new List<AppEntry>();
         foreach (var c in InstallableApps.Where(a => a.IsInstallSelected))
         {
-            if (IsMissingOnStorageRoot(c.Entry)) selected.Add(c.Entry);
+            if (IsMissingOnStorageRoot(c)) selected.Add(c.Entry.Clone());
         }
         if (IncludeSelectedBrowsersInInstall)
         {
             foreach (var b in SelectableBrowsers.Where(x => x.IsBrowserSelected))
             {
-                if (IsMissingOnStorageRoot(b.Entry)) selected.Add(b.Entry);
+                if (IsMissingOnStorageRoot(b)) selected.Add(b.Entry.Clone());
             }
         }
 
@@ -236,8 +238,8 @@ public sealed partial class MainViewModel
     private Task DownloadAllMissingCatalogAsync()
     {
         var missing = _allCards
-            .Select(c => c.Entry)
             .Where(IsMissingOnStorageRoot)
+            .Select(c => c.Entry.Clone())
             .ToArray();
 
         return RunConfirmedBatchDownloadAsync(missing, "Весь каталог Luma-ToolKit");
@@ -265,9 +267,9 @@ public sealed partial class MainViewModel
 
     private async Task RunConfirmedBatchDownloadAsync(IReadOnlyList<AppEntry> targets, string scopeTitle)
     {
-        if (IsBatchDownloading)
+        if (!CanStartStorageOperation() || !MediaStillMatches())
         {
-            ShowToast("Пакетная загрузка уже выполняется.", "#F59E0B");
+            ShowToast("Дождитесь завершения текущей операции или обновления накопителя.", "#F59E0B");
             return;
         }
 
@@ -277,6 +279,7 @@ public sealed partial class MainViewModel
             return;
         }
 
+        long mediaGeneration = _catalogGeneration;
         var sourcesById = BuildSourcesLookup();
         int autoCount = 0;
         int manualCount = 0;
@@ -335,9 +338,9 @@ public sealed partial class MainViewModel
             $"Докачать {autoCount} из {targets.Count} отсутствующих программ с официальных сайтов?",
             body.ToString(),
             "Начать загрузку",
-            "Отмена");
+            "Отмена", isDanger: true);
 
-        if (!confirmed) return;
+        if (!confirmed || mediaGeneration != _catalogGeneration || !CanStartStorageOperation() || !MediaStillMatches()) return;
 
         // Navigate user to Sources page if invoked from Overview so they can see the full live log
         BatchResults.Clear();
@@ -405,7 +408,7 @@ public sealed partial class MainViewModel
                 r.HasOfficialWebsite);
 
             // Immediately refresh card statuses so newly downloaded apps turn green!
-            RefreshAll(showToast: false, reloadIcons: true);
+            await RefreshAllAsync(showToast: false, reloadIcons: true);
             ShowToast(summary.SummaryText, summary.DownloadedCount > 0 ? "#10B981" : "#F59E0B");
         }
         catch (Exception ex)
@@ -452,7 +455,7 @@ public sealed partial class MainViewModel
                 $"Будет открыто вкладок: {urls.Length}. Продолжить?",
                 list,
                 "Открыть все",
-                "Отмена");
+                "Отмена", isDanger: true);
             if (!ok) return;
         }
 

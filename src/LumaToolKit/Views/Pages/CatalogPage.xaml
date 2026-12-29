@@ -80,8 +80,7 @@
         </Border>
 
         <!-- Content Area -->
-        <ScrollViewer x:Name="CatalogScrollViewer" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="24,18,24,24">
-            <Grid>
+        <Grid Grid.Row="1" Margin="24,18,24,24">
                 <!-- Empty state -->
                 <Border Visibility="{Binding IsCatalogEmpty, Converter={StaticResource BoolToVisibilityConverter}}"
                         Style="{StaticResource StatCardBorderStyle}" Padding="36" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,40,0,0">
@@ -98,7 +97,20 @@
                 </Border>
 
                 <!-- Grouped categories (always visible) -->
-                <ItemsControl x:Name="CategoryGroupsControl" ItemsSource="{Binding FilteredCategoryGroups}">
+                <ItemsControl x:Name="CategoryGroupsControl" ItemsSource="{Binding FilteredCategoryGroups}"
+                              VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                              VirtualizingPanel.ScrollUnit="Pixel" ScrollViewer.CanContentScroll="True">
+                    <ItemsControl.Template>
+                        <ControlTemplate TargetType="ItemsControl">
+                            <ScrollViewer x:Name="CatalogScrollViewer" VerticalScrollBarVisibility="Auto"
+                                          HorizontalScrollBarVisibility="Disabled" CanContentScroll="True" Focusable="False">
+                                <ItemsPresenter />
+                            </ScrollViewer>
+                        </ControlTemplate>
+                    </ItemsControl.Template>
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
                             <StackPanel Margin="0,0,0,18" Tag="{Binding Key}">
@@ -314,7 +326,7 @@
                                                             <Path Data="{StaticResource IconVerify}" Fill="{DynamicResource BrushTextSecondary}" Width="13" Height="13" Stretch="Uniform" />
                                                         </Button>
                                                         <Button Grid.Column="5" Style="{StaticResource GhostIconButtonStyle}" Width="30" Height="30" Margin="3,0,0,0"
-                                                                ToolTip="Редактировать"
+                                                                ToolTip="{Binding EditActionTooltip}"
                                                                 Command="{Binding DataContext.EditAppCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                                 CommandParameter="{Binding}">
                                                             <Path Data="{StaticResource IconEdit}" Fill="{DynamicResource BrushTextSecondary}" Width="12" Height="12" Stretch="Uniform" />
@@ -406,7 +418,7 @@
                                                             <Path Data="{StaticResource IconVerify}" Fill="{DynamicResource BrushTextSecondary}" Width="12" Height="12" Stretch="Uniform" />
                                                         </Button>
                                                         <Button Style="{StaticResource GhostIconButtonStyle}" Width="28" Height="28"
-                                                                ToolTip="Редактировать"
+                                                                ToolTip="{Binding EditActionTooltip}"
                                                                 Command="{Binding DataContext.EditAppCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                                 CommandParameter="{Binding}">
                                                             <Path Data="{StaticResource IconEdit}" Fill="{DynamicResource BrushTextSecondary}" Width="12" Height="12" Stretch="Uniform" />
@@ -421,7 +433,6 @@
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
-            </Grid>
-        </ScrollViewer>
+        </Grid>
     </Grid>
 </UserControl>

@@ -44,6 +44,9 @@ jobs:
           if ([string]::IsNullOrWhiteSpace($tag)) {
             $tag = "v$ver"
           }
+          if ($tag -ne "v$ver") {
+            throw "Release tag $tag does not match Directory.Build.props version v$ver."
+          }
           "semver=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           Write-Host "Toolkit version: $ver (tag: $tag)"
@@ -167,6 +170,25 @@ jobs:
             if ($process.MainWindowHandle -eq [IntPtr]::Zero) {
               throw "Application stayed alive but created no main window within 20 seconds."
             }
+            # MainWindow alone is no longer evidence that the asynchronous catalog has loaded.
+            $catalogDeadline = [DateTime]::UtcNow.AddSeconds(35)
+            $catalogReady = $false
+            $logs = Join-Path (Split-Path $exe) "Data\Logs"
+            while ([DateTime]::UtcNow -lt $catalogDeadline) {
+              $process.Refresh()
+              if ($process.HasExited) { throw "Application exited while the catalogue was loading." }
+              $entry = Get-ChildItem $logs -Filter "launcher-*.log" -ErrorAction SilentlyContinue |
+                Select-String -Pattern "Catalog ready in [0-9]+ ms" | Select-Object -Last 1
+              if ($null -ne $entry) {
+                $entry.Line | Add-Content -Path $tracePath -Encoding UTF8
+                Write-Host $entry.Line
+                $catalogReady = $true
+                break
+              }
+              Start-Sleep -Milliseconds 500
+            }
+            if (-not $catalogReady) { throw "Asynchronous catalogue did not report readiness within 35 seconds." }
+
           }
           catch {
             $errorText = ($_ | Out-String).Trim()

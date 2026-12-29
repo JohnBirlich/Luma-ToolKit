@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
@@ -242,6 +243,13 @@ public partial class MainWindow : Window
                 or NativeMethods.DBT_DEVICEREMOVECOMPLETE
                 or NativeMethods.DBT_DEVNODES_CHANGED)
             {
+                if (eventCode is NativeMethods.DBT_DEVICEARRIVAL or NativeMethods.DBT_DEVICEREMOVECOMPLETE &&
+                    lParam != IntPtr.Zero && Marshal.ReadInt32(lParam) >= 16 &&
+                    Marshal.ReadInt32(lParam, 4) == 2) // DBT_DEVTYP_VOLUME
+                {
+                    uint unitMask = unchecked((uint)Marshal.ReadInt32(lParam, 12));
+                    _viewModel.OnStorageVolumeChanged(unitMask);
+                }
                 _deviceChangeDebounceTimer.Stop();
                 _deviceChangeDebounceTimer.Start();
             }
@@ -275,7 +283,7 @@ public partial class MainWindow : Window
     {
         if (e.Key == Key.F5)
         {
-            _viewModel.RefreshCommand.Execute(null);
+            if (_viewModel.RefreshCommand.CanExecute(null)) _viewModel.RefreshCommand.Execute(null);
             e.Handled = true;
             return;
         }
@@ -290,22 +298,22 @@ public partial class MainWindow : Window
                     e.Handled = true;
                     break;
                 case Key.N:
-                    _viewModel.AddAppCommand.Execute(null);
+                    if (_viewModel.AddAppCommand.CanExecute(null)) _viewModel.AddAppCommand.Execute(null);
                     e.Handled = true;
                     break;
                 case Key.L:
-                    _viewModel.OpenLogsCommand.Execute(null);
+                    if (_viewModel.OpenLogsCommand.CanExecute(null)) _viewModel.OpenLogsCommand.Execute(null);
                     e.Handled = true;
                     break;
                 case Key.OemComma:
-                    _viewModel.OpenSettingsCommand.Execute(null);
+                    if (_viewModel.OpenSettingsCommand.CanExecute(null)) _viewModel.OpenSettingsCommand.Execute(null);
                     e.Handled = true;
                     break;
             }
         }
         else if (e.Key == Key.Escape && _viewModel.HasSearchQuery)
         {
-            _viewModel.ClearSearchCommand.Execute(null);
+            if (_viewModel.ClearSearchCommand.CanExecute(null)) _viewModel.ClearSearchCommand.Execute(null);
             e.Handled = true;
         }
     }

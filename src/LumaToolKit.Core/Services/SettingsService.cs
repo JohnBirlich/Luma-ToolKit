@@ -25,6 +25,7 @@ public sealed class SettingsService : ISettingsService
 
     private readonly IPathService _paths;
     private readonly ILoggerService _logger;
+    private readonly ConfigFileSafety<LauncherSettings> _safety = new();
 
     public SettingsService(IPathService paths, ILoggerService logger)
     {
@@ -35,37 +36,41 @@ public sealed class SettingsService : ISettingsService
     public LauncherSettings Load()
     {
         string path = _paths.SettingsPath;
-        if (!File.Exists(path))
-        {
-            var defaults = new LauncherSettings();
-            defaults.Normalize();
-            Save(defaults, out _);
-            return defaults;
-        }
-
         try
         {
-            string json = File.ReadAllText(path);
-            LauncherSettings settings = string.IsNullOrWhiteSpace(json)
-                ? new LauncherSettings()
-                : JsonSerializer.Deserialize<LauncherSettings>(json, ReadOptions) ?? new LauncherSettings();
+            string? json = _safety.Read(path, _paths.BaseDirectory);
+            if (json is null)
+            {
+                var defaults = new LauncherSettings();
+                defaults.Normalize();
+                Save(defaults, out _);
+                return defaults;
+            }
 
+            LauncherSettings settings = ConfigFileSafety<LauncherSettings>.Parse(json, ReadOptions, null);
             settings.SelectedCategory = CategoryCatalog.NormalizeFilterKey(settings.SelectedCategory);
             settings.Normalize();
+            _safety.Remember(settings);
             return settings;
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
-            _logger.Warn("Settings", $"Не удалось прочитать Data/Settings.json ({ex.Message}). Применены настройки по умолчанию.");
-            var defaults = new LauncherSettings();
-            defaults.Normalize();
-            return defaults;
+            _safety.Block();
+            _logger.Warn("Settings", $"Не удалось прочитать Data/Settings.json ({ex.Message}). Сохранение заблокировано.");
+            return _safety.LastGoodOr(() =>
+            {
+                var defaults = new LauncherSettings();
+                defaults.Normalize();
+                return defaults;
+            });
         }
     }
 
     public bool Save(LauncherSettings settings, out string? errorMessage)
     {
         ArgumentNullException.ThrowIfNull(settings);
+        if (!_safety.CanWrite(_paths.SettingsPath, _paths.BaseDirectory, ReadOptions, null, out errorMessage))
+            return false;
 
         try
         {
@@ -74,6 +79,7 @@ public sealed class SettingsService : ISettingsService
 
             string json = JsonSerializer.Serialize(settings, WriteOptions) + Environment.NewLine;
             AtomicFileWriter.WriteAllText(_paths.SettingsPath, json);
+            _safety.Remember(settings);
             errorMessage = null;
             return true;
         }

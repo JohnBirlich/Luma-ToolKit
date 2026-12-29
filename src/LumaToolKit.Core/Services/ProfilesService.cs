@@ -25,6 +25,7 @@ public sealed class ProfilesService : IProfilesService
 
     private readonly IPathService _paths;
     private readonly ILoggerService _logger;
+    private readonly ConfigFileSafety<ProfilesConfig> _safety = new();
 
     public ProfilesService(IPathService paths, ILoggerService logger)
     {
@@ -35,50 +36,55 @@ public sealed class ProfilesService : IProfilesService
     public ProfilesConfig Load()
     {
         string path = _paths.ProfilesConfigPath;
-        if (!File.Exists(path))
-        {
-            var defaults = CreateDefaultConfig();
-            if (Save(defaults, out string? err))
-            {
-                _logger.Info("Profiles", "Файл profiles.json не найден — создана конфигурация профилей по умолчанию.");
-            }
-            else
-            {
-                _logger.Warn("Profiles", $"Не удалось создать profiles.json: {err}");
-            }
-
-            return defaults;
-        }
-
         try
         {
-            string json = File.ReadAllText(path);
-            ProfilesConfig? parsed = JsonSerializer.Deserialize<ProfilesConfig>(json, ReadOptions);
+            string? json = _safety.Read(path, _paths.BaseDirectory);
+            if (json is null)
+            {
+                var defaults = CreateDefaultConfig();
+                if (Save(defaults, out string? err))
+                {
+                    _logger.Info("Profiles", "Файл profiles.json не найден — создана конфигурация профилей по умолчанию.");
+                }
+                else
+                {
+                    _logger.Warn("Profiles", $"Не удалось создать profiles.json: {err}");
+                }
+
+                return defaults;
+            }
+
+            ProfilesConfig parsed = ConfigFileSafety<ProfilesConfig>.Parse(json, ReadOptions, "profiles");
             if (parsed?.Profiles is null || parsed.Profiles.Count == 0)
             {
                 throw new JsonException("Массив \"profiles\" отсутствует или пуст.");
             }
 
             var normalized = NormalizeConfig(parsed);
+            _safety.Remember(normalized);
             _logger.Info("Profiles", $"Загружено профилей из profiles.json: {normalized.Profiles.Count}.");
             return normalized;
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
-            _logger.Warn("Profiles", $"Ошибка чтения profiles.json ({ex.Message}) — используются профили по умолчанию.");
-            return CreateDefaultConfig();
+            _safety.Block();
+            _logger.Warn("Profiles", $"Ошибка чтения profiles.json ({ex.Message}) — сохранение заблокировано.");
+            return _safety.LastGoodOr(CreateDefaultConfig);
         }
     }
 
     public bool Save(ProfilesConfig config, out string? errorMessage)
     {
         ArgumentNullException.ThrowIfNull(config);
+        if (!_safety.CanWrite(_paths.ProfilesConfigPath, _paths.BaseDirectory, ReadOptions, "profiles", out errorMessage))
+            return false;
 
         try
         {
             var normalized = NormalizeConfig(config);
             string json = JsonSerializer.Serialize(normalized, WriteOptions) + Environment.NewLine;
             AtomicFileWriter.WriteAllText(_paths.ProfilesConfigPath, json);
+            _safety.Remember(normalized);
             errorMessage = null;
             return true;
         }
