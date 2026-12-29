@@ -4,22 +4,18 @@
     <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="24,18,24,24">
         <StackPanel>
             <Border Style="{StaticResource StatCardBorderStyle}" Margin="0,0,0,16">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <StackPanel>
-                        <TextBlock Text="Скрипты" FontSize="17" FontWeight="Bold" Foreground="{DynamicResource BrushTextPrimary}" />
-                        <TextBlock Text="Файлы из папки ../Scripts/ на USB-флешке." FontSize="12" Foreground="{DynamicResource BrushTextSecondary}" Margin="0,4,0,0" TextWrapping="Wrap" />
-                    </StackPanel>
-                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Button Style="{StaticResource SecondaryButtonStyle}" Padding="10,8" Margin="0,0,6,0"
+                <StackPanel>
+                    <TextBlock Text="Скрипты" FontSize="17" FontWeight="Bold" Foreground="{DynamicResource BrushTextPrimary}" />
+                    <TextBlock Text="Файлы из папки Scripts/ активного накопителя. Встроенные диагностические скрипты копируются только по вашему запросу." FontSize="12" Foreground="{DynamicResource BrushTextSecondary}" Margin="0,4,0,10" TextWrapping="Wrap" />
+                    <WrapPanel>
+                        <Button Style="{StaticResource SecondaryButtonStyle}" Padding="10,8" Margin="0,0,6,6"
                                 Command="{Binding RefreshScriptsCommand}" Content="Обновить" />
-                        <Button Style="{StaticResource SecondaryButtonStyle}" Padding="10,8"
+                        <Button Style="{StaticResource SecondaryButtonStyle}" Padding="10,8" Margin="0,0,6,6"
                                 Command="{Binding OpenScriptsFolderCommand}" Content="Папка Scripts/" />
-                    </StackPanel>
-                </Grid>
+                        <Button Style="{StaticResource SecondaryButtonStyle}" Padding="10,8" Margin="0,0,6,6"
+                                Command="{Binding DeployDiagnosticScriptsCommand}" Content="Добавить диагностику" />
+                    </WrapPanel>
+                </StackPanel>
             </Border>
 
             <Border Style="{StaticResource StatCardBorderStyle}">

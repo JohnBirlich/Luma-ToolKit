@@ -109,7 +109,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private string _tweakerStatusSummary = "Скрипт Win10Tweaker.cmd не найден в папке Scripts/.";
     private string _tweakerLastResultSummary = string.Empty;
     private bool _isTweakerBusy;
-    private bool _isTweakerDangerZoneVisible = true;
     private string _tweakerDiagnosticsOutput = "Диагностика ещё не запускалась.";
     private string _tweakerOperationSummary = string.Empty;
     private string _tweakerBackupCountText = "Резервная копия: нет";
@@ -306,6 +305,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         // Drivers & Scripts
         RefreshScriptsCommand = new RelayCommand(RefreshScripts);
+        DeployDiagnosticScriptsCommand = new AsyncRelayCommand(DeployDiagnosticScriptsAsync, CanStartStorageOperation);
         OpenScriptItemFolderCommand = new RelayCommand<ScriptFileInfo>(OpenScriptItemFolder);
         OpenScriptsFolderCommand = new RelayCommand(() => OpenFolderOrCreate(_paths.ScriptsDirectory, "Scripts"));
 
@@ -324,8 +324,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         EnableFirewallCommand = new AsyncRelayCommand(EnableFirewallAsync, () => !IsTweakerBusy);
         RunTweakerNetworkCheckCommand = new AsyncRelayCommand(RunTweakerNetworkCheckAsync, () => !IsTweakerBusy);
         OpenTweakerQuickSettingCommand = new RelayCommand<object>(OpenTweakerQuickSetting);
-        RevealTweakerDangerZoneCommand = new RelayCommand(RevealTweakerDangerZone);
-        HideTweakerDangerZoneCommand = new RelayCommand(() => IsTweakerDangerZoneVisible = false);
 
         // System / Utilities / Dialogs
         RefreshCommand = new AsyncRelayCommand(() => RefreshAllAsync(showToast: true, reloadIcons: true), CanReloadOrSwitchStorage);
@@ -927,12 +925,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    public bool IsTweakerDangerZoneVisible
-    {
-        get => _isTweakerDangerZoneVisible;
-        private set => SetProperty(ref _isTweakerDangerZoneVisible, value);
-    }
-
     public string TweakerDiagnosticsOutput
     {
         get => _tweakerDiagnosticsOutput;
@@ -1219,6 +1211,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public ICommand OpenVcLastLogCommand { get; }
 
     public ICommand RefreshScriptsCommand { get; }
+    public ICommand DeployDiagnosticScriptsCommand { get; }
     public ICommand OpenScriptItemFolderCommand { get; }
     public ICommand OpenScriptsFolderCommand { get; }
 
@@ -1236,8 +1229,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public ICommand EnableFirewallCommand { get; }
     public ICommand RunTweakerNetworkCheckCommand { get; }
     public ICommand OpenTweakerQuickSettingCommand { get; }
-    public ICommand RevealTweakerDangerZoneCommand { get; }
-    public ICommand HideTweakerDangerZoneCommand { get; }
 
     public ICommand RefreshCommand { get; }
     public ICommand OpenSettingsCommand { get; }
@@ -3465,7 +3456,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         sb.AppendLine();
         sb.AppendLine($"Категория: {def.CategoryId}");
         sb.AppendLine($"Профиль: {(def.Scope == TweakerProfileScope.Common ? "Общий" : "Продвинутый")}");
-        sb.AppendLine($"Опасность: {(def.DangerLevel == TweakerDangerLevel.Dangerous ? "ОПАСНО / влияет на защиту" : "Обычный")}");
+        string impact = def.DangerLevel switch
+        {
+            TweakerDangerLevel.Dangerous => "Высокий — защита или восстановление",
+            TweakerDangerLevel.Confirm => "Зависит от системы — прочтите описание",
+            _ => "Обычное изменение настроек"
+        };
+        sb.AppendLine($"Влияние: {impact}");
         if (def.RequiresRestart) sb.AppendLine("Требуется перезагрузка / выход из системы.");
         sb.AppendLine();
         if (apply)
@@ -3487,7 +3484,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             subtitle,
             sb.ToString().TrimEnd(),
             action,
-            "Отмена", isDanger: true);
+            "Отмена", isDanger: def.DangerLevel == TweakerDangerLevel.Dangerous);
     }
 
     private async Task ApplyRecommendedTweaksAsync()
@@ -3521,7 +3518,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private async Task ApplyAllSafeTweaksAsync()
     {
         if (!CanStartStorageOperation() ||
-            !_dialogs.ShowConfirm("Применить все безопасные твики?", "Будет изменено несколько системных настроек.", "Перед изменениями будет сохранён снимок; опасная группа не применяется.", "Применить", "Отмена", isDanger: true) ||
+            !_dialogs.ShowConfirm("Применить массовый профиль?", "Будет изменено несколько системных настроек.", "Перед изменениями будет сохранён снимок. В профиль входят только заранее отобранные совместимые действия; остальные остаются индивидуальными.", "Применить", "Отмена", isDanger: true) ||
             !CanStartStorageOperation()) return;
 
         IsTweakerBusy = true;
@@ -3529,7 +3526,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             var (applied, already, failed, skipped) = await Task.Run(() => _tweakerService.ApplyAllSafe());
             await RefreshTweakerStatesAsync();
-            string msg = $"Безопасные твики: применено {applied}, уже было {already}, ошибок {failed}, пропущено {skipped}.";
+            string msg = $"Массовый профиль: применено {applied}, уже было {already}, ошибок {failed}, пропущено {skipped}.";
             TweakerLastResultSummary = $"[{DateTime.Now:HH:mm:ss}] {msg}";
             TweakerOperationSummary = msg;
             _logger.Info("Tweaker", msg);
@@ -3538,7 +3535,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         catch (Exception ex)
         {
             _logger.Error("Tweaker", $"Ошибка массового применения твиков: {ex.Message}", ex);
-            _dialogs.ShowMessage("Ошибка", "Не удалось применить безопасные твики.", ex.Message, DialogTone.Error);
+            _dialogs.ShowMessage("Ошибка", "Не удалось применить массовый профиль.", ex.Message, DialogTone.Error);
         }
         finally
         {
@@ -3709,10 +3706,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    private void RevealTweakerDangerZone()
-    {
-        IsTweakerDangerZoneVisible = !IsTweakerDangerZoneVisible;
-    }
     private bool _bundledTweakerRunning;
 
     private async void RunTweaker()
@@ -3815,6 +3808,46 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     // --- Drivers & Scripts ---
 
     private void RefreshScripts() => _ = RefreshScriptsAsync();
+
+    private bool _diagnosticScriptsDeploying;
+
+    private async Task DeployDiagnosticScriptsAsync()
+    {
+        if (!CanStartStorageOperation() || !MediaStillMatches()) return;
+        string directory = _paths.ScriptsDirectory;
+        if (!_dialogs.ShowConfirm("Копировать диагностические скрипты?",
+            $"В папку {directory} будут добавлены {BundledDiagnosticScripts.Names.Count} встроенных скриптов.",
+            "Скрипты предназначены для чтения сведений о системе; они не будут запущены. Существующие файлы останутся без изменений.",
+            "Копировать", "Отмена") || !CanStartStorageOperation() || !MediaStillMatches()) return;
+
+        string expectedRoot = _paths.ActiveStorageRoot;
+        if (_lastMediaStamp is not string expectedStamp) return;
+        long generation = _catalogGeneration;
+        _diagnosticScriptsDeploying = true;
+        RelayCommand.RaiseCanExecuteChanged();
+        try
+        {
+            bool MediaMatches() => Interlocked.Read(ref _catalogGeneration) == generation &&
+                string.Equals(expectedRoot, _paths.ActiveStorageRoot, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(expectedStamp, MediaStamp(_driveMonitor.GetStatus(includeDetails: false)), StringComparison.Ordinal);
+            var result = await Task.Run(() => BundledDiagnosticScripts.Deploy(directory, MediaMatches));
+            string message = $"Диагностические скрипты: скопировано {result.Copied}, сохранено существующих {result.AlreadyExists}.";
+            _logger.Info("Scripts", message);
+            ShowToast(message, "#10B981");
+        }
+        catch (Exception ex)
+        {
+            _logger.Warn("Scripts", $"Копирование остановлено: {ex.Message}");
+            _dialogs.ShowMessage("Копирование остановлено", "Уже скопированные файлы сохранены, существующие не перезаписывались.", ex.Message, DialogTone.Warning);
+        }
+        finally
+        {
+            _diagnosticScriptsDeploying = false;
+            RelayCommand.RaiseCanExecuteChanged();
+            RefreshScripts();
+            RefreshDriveStatus(checkAvailabilityOnReconnect: true);
+        }
+    }
 
     private void OpenScriptItemFolder(ScriptFileInfo? item)
     {

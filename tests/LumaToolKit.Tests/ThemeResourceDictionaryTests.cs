@@ -106,6 +106,18 @@ public sealed class ThemeResourceDictionaryTests
     }
 
     [Fact]
+    public void TweakerProtectionSectionIsAlwaysVisibleButBulkStillExcludesHighImpactChanges()
+    {
+        var page = XDocument.Load(Path.Combine(RepoRoot, "src", "LumaToolKit", "Views", "Pages", "TweakerPage.xaml"));
+        var items = Assert.Single(page.Descendants(), element => element.Name.LocalName == "ItemsControl" &&
+            (string?)element.Attribute("ItemsSource") == "{Binding TweakerDangerousItems}");
+        Assert.DoesNotContain(items.Ancestors(), element => element.Attributes().Any(attribute =>
+            attribute.Value.Contains("IsTweakerDangerZoneVisible", StringComparison.Ordinal)));
+        string service = File.ReadAllText(Path.Combine(RepoRoot, "src", "LumaToolKit", "Services", "Tweaker", "TweakerService.cs"));
+        Assert.Contains("if (tweak.DangerLevel == TweakerDangerLevel.Dangerous) { skipped++; continue; }", service, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void LocalLaunch_NoMandatoryAuthorizationAndManifestUsesPerProcessElevation()
     {
         string mainViewModel = File.ReadAllText(Path.Combine(RepoRoot, "src", "LumaToolKit", "ViewModels", "MainViewModel.cs"));

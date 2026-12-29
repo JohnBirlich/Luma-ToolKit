@@ -69,7 +69,7 @@
                                 <StackPanel VerticalAlignment="Center">
                                     <TextBlock Text="WindowsTweaker" FontSize="18" FontWeight="SemiBold"
                                                Foreground="{DynamicResource BrushTextPrimary}" />
-                                    <TextBlock Text="Нативные твики внутри Luma-ToolKit: безопасные изменения по подтверждению, резервная копия и откат."
+                                    <TextBlock Text="Все системные твики Luma-ToolKit в одном месте: ручной выбор, резервная копия и откат."
                                                FontSize="12" Foreground="{DynamicResource BrushTextMuted}" TextWrapping="Wrap" Margin="0,3,0,0" />
                                 </StackPanel>
                             </StackPanel>
@@ -91,7 +91,7 @@
                                     Command="{Binding RefreshTweakerCommand}" Margin="0,0,8,8" />
                             <Button Content="Применить рекомендуемые" Style="{StaticResource CyanButtonStyle}" Padding="12,7"
                                     Command="{Binding ApplyRecommendedTweaksCommand}" Margin="0,0,8,8" />
-                            <Button Content="Применить все безопасные" Style="{StaticResource SecondaryButtonStyle}" Padding="10,7"
+                            <Button Content="Массовый профиль" Style="{StaticResource SecondaryButtonStyle}" Padding="10,7"
                                     Command="{Binding ApplyAllSafeTweaksCommand}" Margin="0,0,8,8" />
                             <Button Content="Откатить всё" Style="{StaticResource SecondaryButtonStyle}" Padding="10,7"
                                     Command="{Binding RestoreAllTweaksCommand}" Margin="0,0,8,8" />
@@ -101,7 +101,7 @@
 
                         <Border Margin="0,4,0,0" Padding="12,10" CornerRadius="10" Background="{DynamicResource BrushWarningDim}" BorderBrush="{DynamicResource BrushWarning}" BorderThickness="1">
                             <TextBlock TextWrapping="Wrap" FontSize="11.5" Foreground="{DynamicResource BrushWarning}"
-                                       Text="Безопасность: твики применяются только по вашему действию. Перед массовыми изменениями создайте точку восстановления. Резервная копия исходных значений хранится в Data/Tweaker/backup.json (рядом с лаунчером). Для системных действий может потребоваться запуск Luma-ToolKit от имени администратора." />
+                                       Text="Изменения применяются только по вашему действию. Перед массовыми изменениями создайте точку восстановления. Исходные значения хранятся в Data/Tweaker/v2 отдельно для этого ПК и пользователя. Для системных действий могут требоваться права администратора." />
                         </Border>
 
                         <TextBlock Text="{Binding TweakerOperationSummary}" Margin="0,10,0,0"
@@ -123,7 +123,7 @@
                 <Border Style="{StaticResource StatCardBorderStyle}" Margin="0,0,0,14">
                     <StackPanel>
                         <TextBlock Text="Конфиденциальность и телеметрия" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextPrimary}" />
-                        <TextBlock Text="Безопасные настройки, которые можно применить массово. Перед изменениями сохраняется исходное значение."
+                        <TextBlock Text="Настройки приватности и интерфейса. Массовый профиль включает только заранее отобранные совместимые действия."
                                    Margin="0,4,0,12" FontSize="11.5" Foreground="{DynamicResource BrushTextMuted}" TextWrapping="Wrap" />
                         <ItemsControl ItemsSource="{Binding TweakerPrivacyItems}" ItemTemplate="{StaticResource TweakerItemTemplate}" />
                     </StackPanel>
@@ -158,55 +158,16 @@
                         <ItemsControl ItemsSource="{Binding TweakerAppearanceItems}" ItemTemplate="{StaticResource TweakerItemTemplate}" />
                     </StackPanel>
                 </Border>
-                <!-- Dangerous zone -->
+                <!-- System protection and recovery: always visible, individual confirmation retained -->
                 <Border Style="{StaticResource StatCardBorderStyle}" Margin="0,0,0,14" BorderBrush="{DynamicResource BrushBorderDefault}" BorderThickness="1">
                     <StackPanel>
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel>
-                                <TextBlock Text="Системные настройки" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextPrimary}" />
-                                <TextBlock Margin="0,4,0,0" FontSize="11.5" Foreground="{DynamicResource BrushTextMuted}" TextWrapping="Wrap"
-                                           Text="Системные параметры Windows. Применяются по нажатию, резервная копия сохраняется автоматически." />
-                            </StackPanel>
-                            <StackPanel Grid.Column="1" VerticalAlignment="Top" Margin="12,0,0,0">
-                                <Button Content="Показать / скрыть системные настройки"
-                                        Command="{Binding RevealTweakerDangerZoneCommand}">
-                                    <Button.Style>
-                                        <Style TargetType="Button" BasedOn="{StaticResource SecondaryButtonStyle}">
-                                            <Setter Property="Padding" Value="10,7" />
-                                            <Setter Property="Visibility" Value="Visible" />
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding IsTweakerDangerZoneVisible}" Value="True">
-                                                    <Setter Property="Visibility" Value="Collapsed" />
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </Button.Style>
-                                </Button>
-                                <Button Content="Скрыть системные настройки" Command="{Binding HideTweakerDangerZoneCommand}">
-                                    <Button.Style>
-                                        <Style TargetType="Button" BasedOn="{StaticResource SecondaryButtonStyle}">
-                                            <Setter Property="Padding" Value="10,7" />
-                                            <Setter Property="Visibility" Value="Collapsed" />
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding IsTweakerDangerZoneVisible}" Value="True">
-                                                    <Setter Property="Visibility" Value="Visible" />
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </Button.Style>
-                                </Button>
-                            </StackPanel>
-                        </Grid>
-
-                        <Border Margin="0,12,0,0" Padding="12,10" CornerRadius="10" Background="{DynamicResource BrushSurface}" BorderBrush="{DynamicResource BrushBorderSubtle}" BorderThickness="1"
-                                Visibility="{Binding IsTweakerDangerZoneVisible, Converter={StaticResource BoolToVis}}">
+                        <TextBlock Text="Защита и восстановление" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextPrimary}" />
+                        <TextBlock Margin="0,4,0,0" FontSize="11.5" Foreground="{DynamicResource BrushTextMuted}" TextWrapping="Wrap"
+                                   Text="Системные параметры видны всегда. Изменения, влияющие на безопасность или восстановление, применяются отдельно и не входят в массовый профиль." />
+                        <Border Margin="0,12,0,0" Padding="12,10" CornerRadius="10" Background="{DynamicResource BrushSurface}" BorderBrush="{DynamicResource BrushBorderSubtle}" BorderThickness="1">
                             <StackPanel>
                                 <TextBlock TextWrapping="Wrap" FontSize="11.5" Foreground="{DynamicResource BrushTextMuted}"
-                                           Text="⚠ Defender/UAC/SmartScreen/Windows Update/защита системы/BCD — это реальные изменения безопасности. Перед использованием создайте точку восстановления. Откат доступен, но при поломке системы может потребоваться ручное восстановление." />
+                                           Text="Изменения защиты Windows и загрузки могут снизить безопасность или стабильность. Перед использованием создайте точку восстановления; в отдельных случаях понадобится ручное восстановление." />
                                 <ItemsControl Margin="0,12,0,0" ItemsSource="{Binding TweakerDangerousItems}" ItemTemplate="{StaticResource TweakerItemTemplate}" />
                             </StackPanel>
                         </Border>

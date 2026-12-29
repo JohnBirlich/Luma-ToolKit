@@ -25,7 +25,7 @@ public sealed partial class MainViewModel
         IsQueueRunning || IsBatchDownloading || VcIsRunning || IsTweakerBusy ||
         _downloadCts is not null || _activeLaunchKeys.Count != 0 ||
         IsOnlineSearching || Sources.Any(s => s.IsBusy) || _allCards.Any(c => c.IsVerifying) ||
-        _onlineDownloadInProgress || _driveAuditInProgress || _bundledTweakerRunning;
+        _onlineDownloadInProgress || _driveAuditInProgress || _bundledTweakerRunning || _diagnosticScriptsDeploying;
 
     private bool CanReloadOrSwitchStorage() =>
         !_disposed && !IsRefreshing && !IsStorageSwitching && !StorageOperationActive;

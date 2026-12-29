@@ -87,6 +87,36 @@ public sealed class VerifiedTweakerJournalTests : IDisposable
         Assert.Equal(expected, TweakerCatalog.IsBuildSupported(tweak, build));
     }
 
+    [Theory]
+    [InlineData("taskbar_end_task", 22621, 22631)]
+    [InlineData("taskbar_left_alignment", 19045, 22000)]
+    [InlineData("hide_task_view_button", 10239, 10240)]
+    [InlineData("disable_window_snap", 10239, 10240)]
+    [InlineData("show_empty_drives", 10239, 10240)]
+    [InlineData("restore_explorer_windows", 10239, 10240)]
+    [InlineData("desktop_this_pc", 10239, 10240)]
+    [InlineData("bsod_details", 10239, 10240)]
+    public void NewTweaksRequireExplicitChoiceAndRestoreOriginalState(string id, int unsupported, int supported)
+    {
+        var tweak = Assert.Single(TweakerCatalog.Tweaks, item => item.Id == id);
+        Assert.Equal(LumaToolKit.Core.Models.TweakerDangerLevel.Confirm, tweak.DangerLevel);
+        Assert.False(tweak.BulkApply);
+        Assert.False(TweakerCatalog.IsBuildSupported(tweak, unsupported));
+        Assert.True(TweakerCatalog.IsBuildSupported(tweak, supported));
+        Assert.NotEmpty(tweak.RegistryEntries);
+        Assert.All(tweak.RegistryEntries, entry =>
+            Assert.Equal(LumaToolKit.Core.Models.TweakerOffAction.RestoreOriginalOrRemove, entry.OffAction));
+    }
+
+    [Fact]
+    public void CatalogHasUniqueIdsAndProtectionChangesStayOutsideBulkProfiles()
+    {
+        var items = TweakerCatalog.Tweaks;
+        Assert.Equal(items.Count, items.Select(t => t.Id).Distinct(StringComparer.OrdinalIgnoreCase).Count());
+        Assert.All(items.Where(t => t.DangerLevel == LumaToolKit.Core.Models.TweakerDangerLevel.Dangerous),
+            tweak => Assert.False(tweak.BulkApply));
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_directory)) Directory.Delete(_directory, recursive: true);
