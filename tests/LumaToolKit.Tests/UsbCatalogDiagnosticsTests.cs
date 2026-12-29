@@ -1,0 +1,157 @@
+using LumaToolKit.Core.Models;
+using LumaToolKit.Core.Services;
+using Xunit;
+
+namespace LumaToolKit.Tests;
+
+public sealed class UsbCatalogDiagnosticsTests : IDisposable
+{
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "ltk-usb-diagnostics-" + Guid.NewGuid().ToString("N"));
+    private PortablePathService Paths => new(Path.Combine(_root, "PortableLauncher"));
+    private string Put(string relative, string data = "fixture")
+    {
+        string file = Path.Combine(_root, relative.Replace('/', Path.DirectorySeparatorChar));
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllText(file, data);
+        return file;
+    }
+    private static AppEntry Entry(string id, string relative, ProgramType type = ProgramType.Installer) => new()
+    { Id = id, Name = id, Category = "Diagnostics", Path = "../Programs/" + relative, MainExecutable = "../Programs/" + relative, ProgramType = type.ToString() };
+
+    [Fact]
+    public void SameBytesInDifferentVersionFoldersRemainSeparateCards()
+    {
+        Put("Programs/Emulators/LDPlayer9/Installer/LDPlayer9_ens_1001_ld.exe");
+        Put("Programs/Emulators/LDPlayer14/Installer/LDPlayer14_ens_1397_ld.exe");
+        var report = new UsbCatalogDiagnostics(Paths).Scan([], true);
+        Assert.Equal(2, report.Matches.Count);
+        Assert.Equal(2, report.Matches.Select(m => m.Id).Distinct().Count());
+        Assert.All(report.Matches, m => Assert.Equal(UsbMatchState.Resolved, m.State));
+        Assert.Empty(report.DuplicateAppFolders);
+        Assert.Equal(2, Assert.Single(report.DuplicateFiles).Paths.Count);
+        Assert.All(report.Matches, row => Assert.False(row.CanBind));
+    }
+
+    [Fact]
+    public void MatchingIsScopedToAppAndStorageVariantAndRequiresSelection()
+    {
+        var app = Entry("example", "Diagnostics/Example/Installer/expected.exe");
+        string correct = Put("Programs/Diagnostics/Example/Installer/Example-v2.5.exe");
+        string other = Put("Programs/Diagnostics/Example/Portable/expected.exe");
+        Put("Programs/Diagnostics/Other/Installer/expected.exe");
+        var service = new UsbCatalogDiagnostics(Paths);
+        var row = Assert.Single(service.Scan([app], false).Matches, m => m.Id == app.Id);
+        Assert.Equal(UsbMatchState.NeedsSelection, row.State);
+        Assert.True(row.CanBind);
+        var candidate = Assert.Single(row.Candidates);
+        Assert.Equal(correct, candidate.FullPath);
+        Assert.False(service.TryCreateBinding(app, candidate with { FullPath = other }, out _));
+        app.SilentArguments = "/quiet"; app.SupportsSilentInstall = true; app.RunAsAdmin = true;
+        Assert.True(service.TryCreateBinding(app, candidate, out var updated));
+        Assert.NotNull(updated);
+        Assert.Equal(app.Id, updated.Id);
+        Assert.Equal("../Programs/Diagnostics/Example/Installer/Example-v2.5.exe", updated.MainExecutable);
+        Assert.False(updated.SupportsSilentInstall);
+        Assert.True(updated.RunAsAdmin);
+        Assert.Equal("../Programs/Diagnostics/Example/Installer/expected.exe", app.MainExecutable);
+        Assert.Equal("fixture", File.ReadAllText(correct));
+    }
+
+    [Fact]
+    public void ChangedOrAlreadyResolvedFileCannotBeRebound()
+    {
+        var app = Entry("example", "Diagnostics/Example/Installer/expected.exe");
+        string path = Put("Programs/Diagnostics/Example/Installer/actual.exe");
+        var service = new UsbCatalogDiagnostics(Paths);
+        var candidate = Assert.Single(Assert.Single(service.Scan([app], false).Matches).Candidates);
+        File.AppendAllText(path, "changed");
+        Assert.False(service.TryCreateBinding(app, candidate, out _));
+        var fresh = Assert.Single(Assert.Single(service.Scan([app], false).Matches).Candidates);
+        Put("Programs/Diagnostics/Example/Installer/expected.exe");
+        Assert.False(service.TryCreateBinding(app, fresh, out _));
+        Assert.Equal(UsbMatchState.Exact, Assert.Single(service.Scan([app], false).Matches).State);
+    }
+
+    [Fact]
+    public void EmptyResourceFoldersAreNotFlaggedAsEmptyApplicationsAndQuickScanDoesNotHash()
+    {
+        Put("Programs/Diagnostics/Victoria/Portable/Victoria.exe");
+        Directory.CreateDirectory(Path.Combine(_root, "Programs/Diagnostics/Victoria/Portable/Help/Espanol"));
+        Directory.CreateDirectory(Path.Combine(_root, "Programs/Network/Telegram/Installer"));
+        Put("Programs/Communication/Telegram/Portable/Telegram.exe");
+        var report = new UsbCatalogDiagnostics(Paths).Scan([], false);
+        Assert.False(report.ComparedContent);
+        Assert.Empty(report.DuplicateFiles);
+        Assert.Single(report.EmptyAppFolders);
+        Assert.EndsWith(Path.Combine("Network", "Telegram"), report.EmptyAppFolders[0]);
+        Assert.Single(report.DuplicateAppFolders);
+        Assert.Single(report.EmptyVariantFolders);
+        Assert.EndsWith(Path.Combine("Network", "Telegram", "Installer"), report.EmptyVariantFolders[0]);
+    }
+
+    [Fact]
+    public void AHashPinnedCardCannotBeSilentlyRebound()
+    {
+        var app = Entry("example", "Diagnostics/Example/Installer/expected.exe");
+        app.Sha256 = new string('A', 64);
+        Put("Programs/Diagnostics/Example/Installer/actual.exe");
+        var service = new UsbCatalogDiagnostics(Paths);
+        var row = Assert.Single(service.Scan([app], false).Matches);
+        Assert.False(row.CanBind);
+        Assert.False(service.TryCreateBinding(app, Assert.Single(row.Candidates), out _));
+    }
+
+    [Fact]
+    public void CancelledScanStopsBeforeReadingFiles()
+    {
+        Put("Programs/Diagnostics/Example/Installer/actual.exe");
+        using var cts = new CancellationTokenSource(); cts.Cancel();
+        Assert.Throws<OperationCanceledException>(() => new UsbCatalogDiagnostics(Paths).Scan([], true, cts.Token));
+    }
+
+    [Fact]
+    public void LegacyOcctIsResolvedWithoutRewritingItsCanonicalMetadata()
+    {
+        string actual = Put("Programs/Benchmarks/OCCT/Installer/OCCT.exe");
+        var app = Entry("occt", "Diagnostics/OCCT/OCCT.exe", ProgramType.Portable);
+        var row = Assert.Single(new UsbCatalogDiagnostics(Paths).Scan([app], false).Matches, m => m.Id == "occt");
+        Assert.Equal(UsbMatchState.Resolved, row.State);
+        Assert.Equal(actual, row.Resolved);
+        Assert.False(row.CanBind);
+        Assert.Equal("../Programs/Diagnostics/OCCT/OCCT.exe", app.MainExecutable);
+    }
+
+    [Fact]
+    public void ExternalStorageBindingRemainsPortableAndDoesNotInspectLauncherStorage()
+    {
+        var paths = Paths;
+        string external = Path.Combine(_root, "external");
+        paths.SetExternalStorageRoot(external);
+        Put("Programs/Diagnostics/Example/Installer/expected.exe", "wrong drive");
+        Put("external/Programs/Diagnostics/Example/Installer/actual.exe");
+        var service = new UsbCatalogDiagnostics(paths);
+        var app = Entry("example", "Diagnostics/Example/Installer/expected.exe");
+        var row = Assert.Single(service.Scan([app], false).Matches);
+        Assert.Equal(UsbMatchState.NeedsSelection, row.State);
+        Assert.True(service.TryCreateBinding(app, Assert.Single(row.Candidates), out var updated));
+        Assert.Equal("../Programs/Diagnostics/Example/Installer/actual.exe", updated!.MainExecutable);
+    }
+
+    [Fact]
+    public void LinkedSubtreeIsNotScannedOrOfferedForBinding()
+    {
+        if (OperatingSystem.IsWindows()) return; // Windows CI may not grant symbolic-link creation.
+        var app = Entry("example", "Diagnostics/Example/Installer/expected.exe");
+        string outside = Put("outside/actual.exe");
+        string parent = Path.Combine(_root, "Programs/Diagnostics/Example");
+        Directory.CreateDirectory(parent);
+        Directory.CreateSymbolicLink(Path.Combine(parent, "Installer"), Path.GetDirectoryName(outside)!);
+        var result = new UsbCatalogDiagnostics(Paths).Scan([app], true);
+        Assert.Empty(Assert.Single(result.Matches).Candidates);
+        Assert.Empty(result.EmptyAppFolders);
+        Assert.NotEmpty(result.Warnings);
+        Assert.Equal(0, result.FileCount);
+    }
+
+    public void Dispose() { if (Directory.Exists(_root)) Directory.Delete(_root, true); }
+}

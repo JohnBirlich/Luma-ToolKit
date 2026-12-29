@@ -355,6 +355,13 @@
                             </StackPanel>
                         </Button>
                         <Button Style="{StaticResource SidebarUtilityButtonStyle}" Margin="6,1" Padding="10,7"
+                                Command="{Binding UsbDiagnosticsCommand}">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Data="{StaticResource IconScan}" Fill="{DynamicResource BrushCyanSoft}" Width="13" Height="13" Stretch="Uniform" Margin="0,0,9,0" />
+                                <TextBlock Text="Диагностика USB" FontSize="12.5" />
+                            </StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource SidebarUtilityButtonStyle}" Margin="6,1" Padding="10,7"
                                 Command="{Binding OpenAddAppsGuideCommand}">
                             <StackPanel Orientation="Horizontal">
                                 <Path Data="{StaticResource IconLog}" Fill="{DynamicResource BrushSuccess}" Width="13" Height="13" Stretch="Uniform" Margin="0,0,9,0" />

@@ -1,0 +1,48 @@
+using LumaToolKit.Core.Models;
+using LumaToolKit.Core.Services;
+using LumaToolKit.Services;
+
+namespace LumaToolKit.ViewModels;
+
+public sealed partial class MainViewModel
+{
+    private void OpenUsbDiagnostics()
+    {
+        if (!CanStartStorageOperation() || !MediaStillMatches()) return;
+        long generation = _catalogGeneration;
+        var frozenPaths = new PortablePathService(_paths.BaseDirectory, _paths.CurrentFolderOverrides);
+        frozenPaths.SetExternalStorageRoot(_paths.ActiveStorageRoot);
+        var diagnostics = new UsbCatalogDiagnostics(frozenPaths);
+        var entries = _allCards.Where(c => !c.IsFolderDerived).Select(c => c.Entry.Clone()).ToArray();
+        var selected = _dialogs.ShowUsbDiagnostics(diagnostics, entries);
+        if (selected is not { } choice || generation != _catalogGeneration || !CanStartStorageOperation() || !MediaStillMatches()) return;
+        var card = _allCards.FirstOrDefault(c => !c.IsFolderDerived && c.Id == choice.Id);
+        if (card is null) return;
+        string? recordedPath = entries.FirstOrDefault(e => e.Id == choice.Id)?.EffectiveExecutablePath;
+        if (recordedPath != card.Entry.EffectiveExecutablePath) return;
+        if (!_dialogs.ShowConfirm("Изменить привязку файла?", $"Для «{card.Name}» будет записан новый путь в apps.json.",
+            $"Было: {card.Entry.EffectiveExecutablePath}\nСтанет: {choice.File.FullPath}\n\nУбедитесь, что это правильный файл и версия. Аргументы запуска, рабочая папка и тихая установка будут сброшены. Файл не будет запущен или переименован.",
+            "Сохранить привязку", "Отмена", isDanger: true)) return;
+        if (generation != _catalogGeneration || !CanStartStorageOperation() || !MediaStillMatches()) return;
+        if (!diagnostics.TryCreateBinding(card.Entry, choice.File, out AppEntry? updated) || updated is null)
+        {
+            _dialogs.ShowMessage("Привязка не сохранена", "Файл, путь или доступность программы изменились. Повторите диагностику.", null, DialogTone.Warning);
+            return;
+        }
+        if (generation != _catalogGeneration || !CanStartStorageOperation() || !MediaStillMatches()) return;
+        AppEntry snapshot = card.Entry.Clone();
+        card.ApplyUpdatedEntry(updated, _paths, _availability);
+        if (!SaveAppsConfig(out string? error))
+        {
+            card.ApplyUpdatedEntry(snapshot, _paths, _availability);
+            _dialogs.ShowMessage("Ошибка сохранения", "Прежняя привязка сохранена.", error, DialogTone.Error);
+            return;
+        }
+        _logger.Info("Catalog", $"Ручное сопоставление USB: {card.Id} → {updated.MainExecutable}");
+        RebuildProfileViews();
+        ApplyManageFilter();
+        SyncSourcesLinkedCards();
+        StartAsyncIconLoading();
+        ShowToast($"Привязка сохранена: {card.Name}", "#10B981");
+    }
+}

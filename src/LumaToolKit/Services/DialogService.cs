@@ -151,6 +151,13 @@ public sealed class DialogService : IDialogService
         dialog.ShowDialog();
     }
 
+    public (string Id, UsbFileCandidate File)? ShowUsbDiagnostics(UsbCatalogDiagnostics diagnostics, IReadOnlyList<AppEntry> entries)
+    {
+        var dialog = new UsbDiagnosticsDialog(diagnostics, entries);
+        AttachOwner(dialog);
+        return dialog.ShowDialog() == true ? dialog.Selection : null;
+    }
+
     public void ShowAddAppsGuide()
     {
         var dialog = new AddAppsGuideDialog(_launcher, _programsStructure, _paths.ActiveStorageRoot);
