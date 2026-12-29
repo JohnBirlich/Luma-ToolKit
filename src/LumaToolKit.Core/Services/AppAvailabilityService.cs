@@ -546,16 +546,49 @@ public sealed class AppAvailabilityService : IAppAvailabilityService
         {
             string key = IdentityStem(expectedName);
             // Common unqualified setup names require an exact explicitly declared alias.
-            if (key.Length < 3 || key is "setup" or "install" or "installer" or "app" or "update") return null;
+            bool canMatchStem = key.Length >= 3 && key is not ("setup" or "install" or "installer" or "app" or "update");
             candidates = candidates.Where(c =>
             {
                 string name = IdentityStem(Path.GetFileNameWithoutExtension(c));
-                return name.StartsWith(key, StringComparison.OrdinalIgnoreCase);
+                return (canMatchStem && name.StartsWith(key, StringComparison.OrdinalIgnoreCase)) ||
+                    IsKnownVersionedInstaller(folder, expectedName, c);
             }).ToList();
         }
 
         // Do not guess between two binaries; the user can select the desired file.
         return candidates.Count == 1 ? candidates[0] : null;
+    }
+
+    // Stock setup filenames vary by version/vendor. These narrowly scoped aliases are
+    // limited to an exact expected basename, category, application, and Installer leaf.
+    // They never select a foreign app, Portable variant, helper, or arbitrary .exe.
+    private static readonly (string Category, string App, string ExpectedStem, string Pattern)[] VersionedInstallerAliases =
+    [
+        ("DriverManagement", "DDU", "Display Driver Uninstaller", @"^DDU-v[0-9]+(?:\.[0-9]+){2,4}_setup\.exe$"),
+        ("Diagnostics", "CrystalDiskInfo", "DiskInfo64", @"^CrystalDiskInfo[0-9]+(?:[_.][0-9]+){1,4}\.exe$"),
+        ("FileManagement", "TotalCommander", "TOTALCMD64", @"^tcmd[0-9]{3,8}(?:x32_64|x64|x32)?\.exe$"),
+        ("Diagnostics", "HWiNFO", "HWiNFO", @"^hwi64_[0-9]{3,6}\.exe$"),
+        ("Emulators", "MuMuPlayer", "MuMuPlayerSetup", @"^MuMu_[0-9]+(?:\.[0-9]+){1,4}_[A-Za-z0-9]{4,16}\.exe$"),
+        ("Multimedia", "OBS Studio", "OBS-Studio-Windows-x64-Installer", @"^OBS-Studio-[0-9]+(?:\.[0-9]+){1,4}-Windows-x64-Installer\.exe$"),
+        ("Multimedia", "HandBrake", "HandBrake-x86_64-Win_GUI", @"^HandBrake-[0-9]+(?:\.[0-9]+){1,4}-x86_64-Win_GUI\.exe$")
+    ];
+
+    private static bool IsKnownVersionedInstaller(string folder, string expectedName, string candidate)
+    {
+        if (!string.Equals(Path.GetDirectoryName(candidate), folder, StringComparison.OrdinalIgnoreCase)) return false;
+        DirectoryInfo directory = new(folder);
+        if (!directory.Name.Equals("Installer", StringComparison.OrdinalIgnoreCase) || directory.Parent?.Parent is null)
+            return false;
+        foreach (var alias in VersionedInstallerAliases)
+        {
+            if (!directory.Parent.Name.Equals(alias.App, StringComparison.OrdinalIgnoreCase) ||
+                !directory.Parent.Parent.Name.Equals(alias.Category, StringComparison.OrdinalIgnoreCase) ||
+                !expectedName.Equals(alias.ExpectedStem, StringComparison.OrdinalIgnoreCase)) continue;
+            return System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(candidate), alias.Pattern,
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant,
+                TimeSpan.FromMilliseconds(50));
+        }
+        return false;
     }
 
     private static string IdentityStem(string name)

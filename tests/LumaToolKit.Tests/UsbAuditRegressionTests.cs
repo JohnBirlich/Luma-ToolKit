@@ -81,6 +81,54 @@ public sealed class UsbAuditRegressionTests : IDisposable
         Assert.Equal(exact, service.Inspect(entry, false).ResolvedPrimaryExecutable);
     }
 
+    [Theory]
+    [InlineData("DriverManagement/DDU", "Display Driver Uninstaller.exe", "DDU-v18.1.6.3_setup.exe")]
+    [InlineData("Diagnostics/CrystalDiskInfo", "DiskInfo64.exe", "CrystalDiskInfo9_9_2.exe")]
+    [InlineData("FileManagement/TotalCommander", "TOTALCMD64.EXE", "tcmd115801x32_64.exe")]
+    [InlineData("Diagnostics/HWiNFO", "HWiNFO.exe", "hwi64_852.exe")]
+    [InlineData("Emulators/MuMuPlayer", "MuMuPlayerSetup.exe", "MuMu_6.0.2_153SQe2C.exe")]
+    [InlineData("Multimedia/OBS Studio", "OBS-Studio-Windows-x64-Installer.exe", "OBS-Studio-33.0.3-Windows-x64-Installer.exe")]
+    [InlineData("Multimedia/HandBrake", "HandBrake-x86_64-Win_GUI.exe", "HandBrake-1.11.2-x86_64-Win_GUI.exe")]
+    public void ExactStockFolderRecognizesVersionedFilenameWithoutCrossAppGuess(string app, string expected, string actual)
+    {
+        var entry = Entry("stock", $"Programs/{app}/Installer/{expected}", ProgramType.Installer);
+        var service = new AppAvailabilityService(_paths);
+        Put($"Programs/{app}/Portable/{actual}");
+        Put($"Programs/Storage/Unrelated/Installer/{actual}");
+        Assert.Null(service.Inspect(entry, false).ResolvedPrimaryExecutable);
+        string correct = Put($"Programs/{app}/Installer/{actual}");
+        Assert.Equal(correct, service.Inspect(entry, false).ResolvedPrimaryExecutable);
+        var unrelated = Entry("unrelated", $"Programs/Storage/Unrelated/Installer/{expected}", ProgramType.Installer);
+        Assert.Null(service.Inspect(unrelated, false).ResolvedPrimaryExecutable);
+    }
+
+    [Fact]
+    public void StockAliasesKeepAmbiguousVersionsAndUnknownNamesUnavailable()
+    {
+        var obs = Entry("obs-studio", "Programs/Multimedia/OBS Studio/Installer/OBS-Studio-Windows-x64-Installer.exe", ProgramType.Installer);
+        Put("Programs/Multimedia/OBS Studio/Installer/OBS-Studio-33.0.3-Windows-x64-Installer.exe");
+        Put("Programs/Multimedia/OBS Studio/Installer/OBS-Studio-33.0.4-Windows-x64-Installer.exe");
+        var service = new AppAvailabilityService(_paths);
+        Assert.Null(service.Inspect(obs, false).ResolvedPrimaryExecutable);
+        var revo = Entry("revo-uninstaller-pro", "Programs/SoftwareManagement/Revo Uninstaller Pro/Installer/RevoUninProSetup.exe", ProgramType.Package);
+        Put("Programs/SoftwareManagement/Revo Uninstaller Pro/Installer/revosetup.exe");
+        Assert.Null(service.Inspect(revo, false).ResolvedPrimaryExecutable);
+        var drweb = Entry("drweb-online", "Programs/Security/DrWeb/Portable/cureit.exe", ProgramType.Portable);
+        Put("Programs/Security/DrWeb/Portable/tsj1q2rh.exe");
+        Assert.Null(service.Inspect(drweb, false).ResolvedPrimaryExecutable);
+        foreach (var (id, app, expected, actual, type) in new[]
+        {
+            ("speccy", "Diagnostics/Speccy/Installer", "spsetup.exe", "speecy.exe", ProgramType.Installer),
+            ("recuva", "Recovery/Recuva/Installer", "rcsetup.exe", "recuva.exe", ProgramType.Installer),
+            ("ventoy", "BootTools/Ventoy/Portable", "Ventoy2Disk.exe", "Ventoy.exe", ProgramType.Portable)
+        })
+        {
+            var entry = Entry(id, $"Programs/{app}/{expected}", type);
+            Put($"Programs/{app}/{actual}");
+            Assert.Null(service.Inspect(entry, false).ResolvedPrimaryExecutable);
+        }
+    }
+
     [Fact]
     public void RepairUsesSelectedRootAndDoesNotRecreateRetiredStockFolders()
     {

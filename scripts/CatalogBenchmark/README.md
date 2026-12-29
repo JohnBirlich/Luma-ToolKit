@@ -29,7 +29,7 @@ dotnet scripts/CatalogBenchmark/bin/Release/net10.0/CatalogBenchmark.dll \
   --synthetic --rounds 5 > catalog-results.json
 ```
 
-The exact compiled DLL identifiers and timings are recorded in `results-3.6.1-to-3.6.2-linux.json`. They identify the cloud-built Core binaries, not the published Windows WPF executable. The release commit/artifact must be validated separately.
+The exact compiled DLL identifiers and timings are recorded in `results-3.6.1-to-3.6.2-linux.json`. They identify the cloud-built pre-final-alias Core binaries, not the published Windows WPF executable. The last scoped aliases were added after the initial physical-device pass; the stored earlier measurement is retained as historical evidence, not relabeled as the final build. The release commit/artifact must be validated separately.
 
 ## Windows (no installed SDK required)
 
