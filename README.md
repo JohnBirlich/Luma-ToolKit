@@ -40,6 +40,8 @@
 
 ## Возможности
 
+**Новое в 3.6.4:** восстановлена фоновая загрузка иконок после обновления каталога; поддерживаются встроенные значки EXE и MSI. При отсутствии подходящей иконки сохраняется стандартный значок. [Изменения](docs/RELEASE_NOTES_v3.6.4.md).
+
 | Возможность | Описание |
 |---|---|
 | Portable Launcher | Запуск программ из организованной USB-библиотеки |
@@ -274,7 +276,7 @@ ZIP распаковывается с защитой от Zip Slip, абсолю
 Проверить хеш загруженного файла в PowerShell можно командой:
 
 ```powershell
-Get-FileHash .\Luma-ToolKit-v3.6.3.exe -Algorithm SHA256
+Get-FileHash .\Luma-ToolKit-v3.6.4.exe -Algorithm SHA256
 ```
 
 Сравните результат со строкой соответствующего файла в `SHA256SUMS.txt`.
@@ -352,6 +354,7 @@ GitHub Actions выполняет Release-сборку, xUnit-тесты, про
 Результаты Windows-сборок, xUnit и WPF startup smoke публикуются в GitHub Actions. Успешный запуск в CI не заменяет проверку интерфейса и физического USB-накопителя.
 
 - [Последний релиз](https://github.com/JohnBirlich/Luma-ToolKit/releases/latest)
+- [Release Notes v3.6.4](docs/RELEASE_NOTES_v3.6.4.md)
 - [Release Notes v3.6.3](docs/RELEASE_NOTES_v3.6.3.md)
 - [GitHub Actions](https://github.com/JohnBirlich/Luma-ToolKit/actions)
 

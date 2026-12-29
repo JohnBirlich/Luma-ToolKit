@@ -1,4 +1,4 @@
-Luma-ToolKit v3.6.3 — Portable Launcher & Install Manager
+Luma-ToolKit v3.6.4 — Portable Launcher & Install Manager
 ========================================================
 Windows 10/11 x64 | .NET 10 self-contained | Ventoy-compatible USB layout
 
@@ -29,6 +29,11 @@ For a missing registered primary file, choose a candidate from the same
 application and variant, then explicitly confirm the config-only change.
 Old launch arguments, working directory and silent flags are reset.
 No file is launched, renamed, moved or deleted by diagnostics.
+
+APP ICONS (3.6.4)
+Icons load in the background from suitable EXE and MSI resources.
+A default placeholder is shown when no product icon is available.
+Reading icons does not run or install applications.
 
 SECURITY
 Existing local files are not subjected to mandatory hash/signature checks;
