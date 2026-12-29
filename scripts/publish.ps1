@@ -122,6 +122,7 @@ Copy-ConfigSafe (Join-Path $templateDir "sources.json") (Join-Path $OutputDir "s
 Copy-ConfigSafe (Join-Path $templateDir "Data\Settings.json") (Join-Path $dataDir "Settings.json") "Settings"
 
 Copy-Item -Path (Join-Path $templateDir "README.txt") -Destination (Join-Path $OutputDir "README.txt") -Force
+Copy-Item -Path (Join-Path $templateDir "README.en.txt") -Destination (Join-Path $OutputDir "README.en.txt") -Force
 $licenseSrc = Join-Path $repoRoot "LICENSE"
 if (Test-Path $licenseSrc) {
     Copy-Item -Path $licenseSrc -Destination (Join-Path $OutputDir "LICENSE") -Force
@@ -132,5 +133,5 @@ Remove-Item $stagingDir -Recurse -Force
 $exeSizeMb = [Math]::Round((Get-Item $exeDst).Length / 1MB, 2)
 Write-Host "`nГотово! Luma-ToolKit.exe v$toolkitVersion успешно собран ($exeSizeMb МБ)." -ForegroundColor Green
 Write-Host "Результат: $OutputDir" -ForegroundColor Cyan
-Write-Host "В комплект включены только Luma-ToolKit.exe, JSON-конфиги, README.txt и LICENSE (без сторонних программ)." -ForegroundColor Gray
+Write-Host "В комплект включены только Luma-ToolKit.exe, JSON-конфиги, README.txt, README.en.txt и LICENSE (без сторонних программ)." -ForegroundColor Gray
 Write-Host "При обновлении с предыдущей версии замените Luma-ToolKit.exe (с флагом -PreserveExistingConfig); apps.json мигрирует автоматически с бэкапом." -ForegroundColor Gray

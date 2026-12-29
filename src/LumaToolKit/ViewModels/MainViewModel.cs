@@ -257,6 +257,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         EditAppCommand = new RelayCommand<AppCardViewModel>(EditApplication, c => c is not null && CanStartStorageOperation());
         DeleteAppCommand = new RelayCommand<AppCardViewModel>(DeleteApplication, c => c is { IsFolderDerived: false } && CanStartStorageOperation());
         ScanProgramsCommand = new RelayCommand(ScanForPrograms, CanStartStorageOperation);
+        UsbDiagnosticsCommand = new RelayCommand(OpenUsbDiagnostics, CanStartStorageOperation);
         VerifyAppFileCommand = new AsyncRelayCommand<AppCardViewModel>(VerifyAppCardAsync, CanUseCard);
         BackupConfigCommand = new RelayCommand(CreateManualBackup);
         QueueSingleAppCommand = new RelayCommand<AppCardViewModel>(AddSingleCardToQueue, CanUseCard);
@@ -1175,6 +1176,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public ICommand EditAppCommand { get; }
     public ICommand DeleteAppCommand { get; }
     public ICommand ScanProgramsCommand { get; }
+    public ICommand UsbDiagnosticsCommand { get; }
     public ICommand VerifyAppFileCommand { get; }
     public ICommand BackupConfigCommand { get; }
     public ICommand QueueSingleAppCommand { get; }

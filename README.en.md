@@ -1,0 +1,73 @@
+# Luma-ToolKit
+
+### Portable Launcher & Install Manager
+
+English · [Русский](README.md)
+
+Luma-ToolKit is a portable Windows 10/11 x64 launcher and installation manager built with C# / .NET 10 / WPF. Organize a USB or Ventoy library, discover programs, manage profiles and launch or install selected applications. It ships as a self-contained executable and portable ZIP; no third-party installers are included.
+
+[Latest release](https://github.com/JohnBirlich/Luma-ToolKit/releases/latest) · [Documentation](docs/) · [Issues](https://github.com/JohnBirlich/Luma-ToolKit/issues)
+
+## Highlights
+
+- Catalog with categories, search, filters, profiles and automatic discovery of existing program folders.
+- Source management, confirmed downloads, sequential installation queue and operation history.
+- Read-only USB detection and explicit structure creation/repair on the selected root.
+- Scoped executable resolution, asynchronous catalog loading and deferred version/icon metadata.
+- USB diagnostics: quick inventory, optional SHA-256 comparison, manual matching, search and issues-only filtering.
+- Windows Tweaker, Visual C++ runtimes, script browser, logs, backups and theming.
+
+## Start and update
+
+Download the portable ZIP from Releases, extract it to your storage root, and launch `PortableLauncher/Luma-ToolKit.exe`. To update an existing copy, close the launcher, back up your configs and Data, and replace the executable and documentation without overwriting user-authored JSON or Programs. The executable is self-contained.
+
+```text
+USB/
+├── PortableLauncher/
+│   ├── Luma-ToolKit.exe
+│   ├── apps.json
+│   ├── profiles.json
+│   ├── sources.json
+│   ├── README.txt
+│   ├── README.en.txt
+│   ├── LICENSE
+│   └── Data/
+├── Programs/Category/Application/Installer/
+├── Runtimes/
+└── Scripts/
+```
+
+Use only the required Installer, Portable or Package variants; some portable programs may use an app root. Profiles are logical, not physical folders. Existing user files and original versioned filenames are preserved. The launcher creates its own Data directories as needed; generating the program hierarchy is an explicit action.
+
+## USB diagnostics (3.6.3)
+
+Open **Диагностика USB** in the sidebar. Inspect literal and resolved paths, missing files, matching candidates, empty app/variant folders and same-name folders. Search by application or path and enable the issues-only filter. Optional cancellable SHA-256 comparison checks nonempty files with matching sizes; identical bytes do not imply interchangeable applications. LDPlayer 9 and 14 remain separate cards. Internal resource folders are excluded from empty-app reporting.
+
+A missing registered primary file can be manually bound to a scoped candidate after explicit confirmation. The launcher revalidates the file, scope and storage identity before saving. Previous arguments, working directory and silent flags are reset. No diagnostic operation launches, renames, moves or deletes files. Hash-pinned and discovered-only cards use the regular catalog editor for deliberate edits. See [USB diagnostics](docs/USB_DIAGNOSTICS.md).
+
+## Security and storage
+
+Existing local files are not required to pass a SHA-256 or Authenticode check before launch; manual verification is available. Downloads retain HTTPS, expected-hash, signature and publisher checks as applicable and require user confirmation. Unknown trust or revocation status is not proof of safety. Catalog deletion does not delete program files. Windows Tweaker changes system settings only after explicit user action.
+
+Settings, logs, backups and cache are stored alongside the executable in Data. Download release checksums from GitHub and compare the SHA-256 of your EXE or ZIP with SHA256SUMS.txt.
+
+## Build and test
+
+On Windows with the .NET 10 SDK and PowerShell:
+
+```powershell
+dotnet restore LumaToolKit.sln
+dotnet build LumaToolKit.sln -c Release
+dotnet test tests/LumaToolKit.Tests/LumaToolKit.Tests.csproj -c Release
+.\scripts\publish.ps1
+```
+
+GitHub Actions runs Windows Release build, xUnit, configuration parity, fallback Tweaker tests, WPF startup smoke and packaging with SHA-256. CI startup does not substitute for physical USB or visual UI testing.
+
+## Documentation and license
+
+- [Release notes v3.6.3](docs/RELEASE_NOTES_v3.6.3.md)
+- [Architecture](docs/ARCHITECTURE.md)
+- [Adding custom apps](docs/ADD_CUSTOM_APPS.md)
+- [Manual test checklist](docs/MANUAL_TEST_CHECKLIST.md)
+- [GPL-3.0 license](LICENSE)
