@@ -36,8 +36,29 @@ public sealed class ZipInstallStaging : IDisposable
     public string DownloadPath { get; }
     public string CommittedArchivePath => Path.Combine(_destination, _archiveName);
 
-    public ZipExtractResult Extract(IDownloadService downloader) =>
-        downloader.ExtractZipSafely(DownloadPath, _payload, conflictPolicy: ZipConflictPolicy.Overwrite);
+    public ZipExtractResult Extract(IDownloadService downloader, CancellationToken cancellationToken = default) =>
+        downloader.ExtractZipSafely(DownloadPath, _payload, false, ZipConflictPolicy.Overwrite, cancellationToken);
+
+    /// <summary>Returns a single exact configured basename; never silently substitutes a helper.</summary>
+    public static string? SelectUniquePrimary(IReadOnlyList<string> executablePaths, string? expectedName,
+        bool allowSingleWithoutExpected = false)
+    {
+        ArgumentNullException.ThrowIfNull(executablePaths);
+        var paths = executablePaths.Where(path => !string.IsNullOrWhiteSpace(path));
+        if (string.IsNullOrWhiteSpace(expectedName))
+        {
+            if (!allowSingleWithoutExpected) return null;
+        }
+        else
+        {
+            string expected = Path.GetFileName(expectedName.Replace('\\', Path.DirectorySeparatorChar));
+            paths = paths.Where(path => string.Equals(Path.GetFileName(path.Replace('\\', Path.DirectorySeparatorChar)),
+                expected, StringComparison.OrdinalIgnoreCase));
+        }
+        string[] candidates = paths.Distinct(OperatingSystem.IsWindows()
+            ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal).Take(2).ToArray();
+        return candidates.Length == 1 ? candidates[0] : null;
+    }
 
     public async Task<(FileVerificationResult? Primary, FileSecurityAssessment? Rejected)> VerifyPayloadAsync(
         IFileVerificationService verifier,

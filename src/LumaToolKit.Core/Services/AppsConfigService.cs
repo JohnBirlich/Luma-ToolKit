@@ -33,6 +33,7 @@ public sealed class AppsConfigService : IAppsConfigService
     private readonly IPathService _paths;
     private readonly ILoggerService _logger;
     private bool _requiresMigrationBackup;
+    private readonly ConfigFileSafety<AppsConfig> _safety = new();
 
     public AppsConfigService(IPathService paths, ILoggerService logger)
     {
@@ -44,48 +45,35 @@ public sealed class AppsConfigService : IAppsConfigService
     {
         string configPath = _paths.AppsConfigPath;
 
-        if (!File.Exists(configPath))
-        {
-            var emptyConfig = new AppsConfig { SchemaVersion = AppsConfig.CurrentSchemaVersion };
-            bool created = Save(emptyConfig, out string? saveError);
-
-            if (created)
-            {
-                _logger.Info("Config", "Файл apps.json не найден — создан новый пустой каталог (v2).");
-                return new ConfigLoadResult(
-                    emptyConfig,
-                    Success: true,
-                    WasCreated: true,
-                    WasCorrupted: false,
-                    BackupPath: null,
-                    WarningMessage: "Создан новый файл конфигурации apps.json.",
-                    SkippedInvalidEntries: 0);
-            }
-
-            _logger.Warn("Config", $"Файл apps.json отсутствует и не удалось создать новый: {saveError}");
-            return new ConfigLoadResult(
-                emptyConfig,
-                Success: false,
-                WasCreated: false,
-                WasCorrupted: false,
-                BackupPath: null,
-                WarningMessage: $"Не удалось создать apps.json: {saveError}",
-                SkippedInvalidEntries: 0);
-        }
-
         try
         {
-            string json = File.ReadAllText(configPath);
-            if (string.IsNullOrWhiteSpace(json))
+            string? json = _safety.Read(configPath, _paths.BaseDirectory);
+            if (json is null)
             {
-                _logger.Warn("Config", "Файл apps.json пуст — загружен пустой список программ.");
+                var emptyConfig = new AppsConfig { SchemaVersion = AppsConfig.CurrentSchemaVersion };
+                bool created = Save(emptyConfig, out string? saveError);
+
+                if (created)
+                {
+                    _logger.Info("Config", "Файл apps.json не найден — создан новый пустой каталог (v2).");
+                    return new ConfigLoadResult(
+                        emptyConfig,
+                        Success: true,
+                        WasCreated: true,
+                        WasCorrupted: false,
+                        BackupPath: null,
+                        WarningMessage: "Создан новый файл конфигурации apps.json.",
+                        SkippedInvalidEntries: 0);
+                }
+
+                _logger.Warn("Config", $"Файл apps.json отсутствует и не удалось создать новый: {saveError}");
                 return new ConfigLoadResult(
-                    new AppsConfig { SchemaVersion = AppsConfig.CurrentSchemaVersion },
-                    Success: true,
+                    emptyConfig,
+                    Success: false,
                     WasCreated: false,
                     WasCorrupted: false,
                     BackupPath: null,
-                    WarningMessage: "Файл apps.json пуст.",
+                    WarningMessage: $"Не удалось создать apps.json: {saveError}",
                     SkippedInvalidEntries: 0);
             }
 
@@ -111,7 +99,7 @@ public sealed class AppsConfigService : IAppsConfigService
                 }
             }
 
-            AppsConfig? parsed = JsonSerializer.Deserialize<AppsConfig>(json, ReadOptions);
+            AppsConfig parsed = ConfigFileSafety<AppsConfig>.Parse(json, ReadOptions, "applications");
             if (parsed?.Applications is null)
             {
                 throw new JsonException("Корневой объект должен содержать массив \"applications\".");
@@ -158,6 +146,7 @@ public sealed class AppsConfigService : IAppsConfigService
                     : null
             };
 
+            _safety.Remember(migratedConfig);
             string? migrationBackupPath = null;
             bool wasMigrated = false;
 
@@ -225,6 +214,7 @@ public sealed class AppsConfigService : IAppsConfigService
         }
         catch (JsonException ex)
         {
+            _safety.Block();
             string? backupPath = TryCreateBackup(configPath, "apps.corrupted", ".bak");
             _logger.Error("Config", "Ошибка разбора apps.json. Создана резервная копия (если возможно).", ex);
 
@@ -233,7 +223,7 @@ public sealed class AppsConfigService : IAppsConfigService
                 : $"Повреждён apps.json ({ex.Message}).";
 
             return new ConfigLoadResult(
-                new AppsConfig { SchemaVersion = AppsConfig.CurrentSchemaVersion },
+                _safety.LastGoodOr(() => new AppsConfig { SchemaVersion = AppsConfig.CurrentSchemaVersion }),
                 Success: false,
                 WasCreated: false,
                 WasCorrupted: true,
@@ -243,9 +233,10 @@ public sealed class AppsConfigService : IAppsConfigService
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            _safety.Block();
             _logger.Error("Config", "Не удалось прочитать apps.json.", ex);
             return new ConfigLoadResult(
-                new AppsConfig { SchemaVersion = AppsConfig.CurrentSchemaVersion },
+                _safety.LastGoodOr(() => new AppsConfig { SchemaVersion = AppsConfig.CurrentSchemaVersion }),
                 Success: false,
                 WasCreated: false,
                 WasCorrupted: false,
@@ -265,6 +256,9 @@ public sealed class AppsConfigService : IAppsConfigService
             return false;
         }
 
+        if (!_safety.CanWrite(_paths.AppsConfigPath, _paths.BaseDirectory, ReadOptions, "applications", out errorMessage))
+            return false;
+
         try
         {
             var usedIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -282,6 +276,7 @@ public sealed class AppsConfigService : IAppsConfigService
 
             string json = JsonSerializer.Serialize(sanitized, WriteOptions) + Environment.NewLine;
             AtomicFileWriter.WriteAllText(_paths.AppsConfigPath, json);
+            _safety.Remember(sanitized);
             errorMessage = null;
             return true;
         }
@@ -334,7 +329,7 @@ public sealed class AppsConfigService : IAppsConfigService
         string cleanSilent = raw.SilentArguments?.Trim() ?? string.Empty;
         bool supportsSilent = raw.SupportsSilentInstall && !string.IsNullOrWhiteSpace(cleanSilent);
 
-        return new AppEntry
+        var entry = new AppEntry
         {
             Id = id,
             Name = cleanName,
@@ -366,9 +361,35 @@ public sealed class AppsConfigService : IAppsConfigService
                 .Select(p => p.Trim())
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToList(),
+            Variants = (raw.Variants ?? [])
+                .Where(v => v is not null && (!string.IsNullOrWhiteSpace(v.Path) || !string.IsNullOrWhiteSpace(v.MainExecutable)))
+                .Select(SanitizeVariant)
+                .ToList(),
             ExtensionData = raw.ExtensionData is not null
                 ? new Dictionary<string, System.Text.Json.JsonElement>(raw.ExtensionData)
                 : null
+        };
+        UsbHierarchyCatalog.NormalizeKnownStockPaths(entry);
+        return entry;
+    }
+
+    private static AppVariant SanitizeVariant(AppVariant raw)
+    {
+        string path = NormalizeRelativeSlashes(raw.Path);
+        string executable = NormalizeRelativeSlashes(raw.MainExecutable);
+        if (string.IsNullOrWhiteSpace(path)) path = executable;
+        if (string.IsNullOrWhiteSpace(executable) && LooksLikeExecutablePath(path)) executable = path;
+        string silent = raw.SilentArguments?.Trim() ?? string.Empty;
+        return new AppVariant
+        {
+            Path = path,
+            MainExecutable = executable,
+            ProgramType = ProgramTypeHelper.ToKey(ProgramTypeHelper.Parse(raw.ProgramType)),
+            Label = raw.Label?.Trim() ?? string.Empty,
+            Arguments = raw.Arguments?.Trim() ?? string.Empty,
+            SilentArguments = silent,
+            SupportsSilentInstall = raw.SupportsSilentInstall && !string.IsNullOrWhiteSpace(silent),
+            RunAsAdmin = raw.RunAsAdmin
         };
     }
 

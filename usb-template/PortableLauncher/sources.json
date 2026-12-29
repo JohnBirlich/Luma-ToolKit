@@ -394,26 +394,6 @@
       "isUserFile": false
     },
     {
-      "id": "happ-setup",
-      "name": "Happ (setup-Happ.x64.exe)",
-      "officialWebsite": "https://github.com/Happ-proxy/happ-desktop/releases",
-      "directDownloadUrl": "https://github.com/Happ-proxy/happ-desktop/releases/download/4.8.17/setup-Happ.x64.exe",
-      "alternativeSource": "",
-      "alternativeSourceName": "SoftPortal",
-      "publisher": "Happ-proxy",
-      "licenseType": "Freeware",
-      "architecture": "x64",
-      "sha256": "",
-      "requiresAdmin": false,
-      "notes": "Установщик setup-Happ.x64.exe из официального репозитория.",
-      "githubRepo": "Happ-proxy/happ-desktop",
-      "wingetId": "Happ.Happ",
-      "hasPortableVersion": false,
-      "distributionNote": "Официальный установщик setup-Happ.x64.exe для профиля Advanced (Advanced\\Network\\Happ\\Installer\\).",
-      "fallbackDownloadUrls": [],
-      "isUserFile": false
-    },
-    {
       "id": "adb-appcontrol",
       "name": "ADB AppControl",
       "officialWebsite": "https://adbappcontrol.com/en/pc/",

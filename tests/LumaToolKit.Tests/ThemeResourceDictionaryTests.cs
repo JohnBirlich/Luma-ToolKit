@@ -122,6 +122,68 @@ public sealed class ThemeResourceDictionaryTests
         Assert.Empty(duplicateKeys);
     }
 
+    [Theory]
+    [InlineData("CatalogPage", "{Binding FilteredCategoryGroups}")]
+    [InlineData("ManageAppsPage", "{Binding ManageApps}")]
+    [InlineData("InstallCenterPage", "{Binding InstallableApps}")]
+    public void LargeCatalogSurfaces_UseVirtualizingPanelsWithinTheirOwnScrollViewer(string page, string source)
+    {
+        XDocument document = XDocument.Load(Path.Combine(RepoRoot, "src", "LumaToolKit", "Views", "Pages", page + ".xaml"));
+        XElement items = document.Descendants().Single(element => element.Name.LocalName == "ItemsControl" &&
+            (string?)element.Attribute("ItemsSource") == source);
+        Assert.Equal("True", (string?)items.Attribute("VirtualizingPanel.IsVirtualizing"));
+        Assert.Equal("Recycling", (string?)items.Attribute("VirtualizingPanel.VirtualizationMode"));
+        Assert.Equal("Pixel", (string?)items.Attribute("VirtualizingPanel.ScrollUnit"));
+        Assert.DoesNotContain(items.Ancestors(), element => element.Name.LocalName == "ScrollViewer");
+        XElement template = Assert.Single(items.Elements(), e => e.Name.LocalName == "ItemsControl.Template");
+        XElement scroll = Assert.Single(template.Descendants(), e => e.Name.LocalName == "ScrollViewer");
+        Assert.Equal("True", (string?)scroll.Attribute("CanContentScroll"));
+        Assert.Contains(scroll.Descendants(), e => e.Name.LocalName == "ItemsPresenter");
+        XElement panel = Assert.Single(items.Elements(), e => e.Name.LocalName == "ItemsControl.ItemsPanel");
+        Assert.Contains(panel.Descendants(), e => e.Name.LocalName == "VirtualizingStackPanel");
+        Assert.DoesNotContain(items.Descendants(), element => element.Name.LocalName == "Expander");
+    }
+
+    [Fact]
+    public void CriticalConfirmations_AreRealDialogsAndUnsignedApprovalCannotBypassThem()
+    {
+        string dialogService = File.ReadAllText(Path.Combine(RepoRoot, "src", "LumaToolKit", "Services", "DialogService.cs"));
+        string app = File.ReadAllText(Path.Combine(RepoRoot, "src", "LumaToolKit", "App.xaml.cs"));
+        string dialog = File.ReadAllText(Path.Combine(RepoRoot, "src", "LumaToolKit", "Views", "Dialogs", "ConfirmDialog.xaml.cs"));
+        string viewModel = File.ReadAllText(Path.Combine(RepoRoot, "src", "LumaToolKit", "ViewModels", "MainViewModel.cs"));
+        int callbackStart = app.IndexOf("confirmUnsignedAsync:", StringComparison.Ordinal);
+        int callbackEnd = app.IndexOf("approvalStore:", callbackStart, StringComparison.Ordinal);
+        Assert.True(callbackStart >= 0 && callbackEnd > callbackStart);
+        Assert.Contains("isDanger: true", app[callbackStart..callbackEnd], StringComparison.Ordinal);
+        Assert.Contains("if (!isDanger) return true;", dialogService, StringComparison.Ordinal);
+        Assert.Contains("return dialog.ShowDialog() == true;", dialogService, StringComparison.Ordinal);
+        Assert.Contains("ConfirmButton.IsDefault = false;", dialog, StringComparison.Ordinal);
+        Assert.Contains("CancelButton.IsDefault = true;", dialog, StringComparison.Ordinal);
+        Assert.Contains("DialogResult = false;", dialog, StringComparison.Ordinal);
+        Assert.Contains("ConfirmTweakerAction(item.Definition, apply: true)", viewModel, StringComparison.Ordinal);
+        Assert.Contains("ConfirmTweakerAction(item.Definition, apply: false)", viewModel, StringComparison.Ordinal);
+        Assert.Contains("ChoosePortableLaunch(card.Name", viewModel, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void OnlineArchiveAndCatalogRefresh_DoNotFallBackToArbitraryExecutableOrLoadVersionsOnDispatcher()
+    {
+        string vmDir = Path.Combine(RepoRoot, "src", "LumaToolKit", "ViewModels");
+        string online = File.ReadAllText(Path.Combine(vmDir, "MainViewModel.DrivesAndOnline.cs"));
+        string main = File.ReadAllText(Path.Combine(vmDir, "MainViewModel.cs"));
+        string refresh = File.ReadAllText(Path.Combine(vmDir, "MainViewModel.CatalogRefresh.cs"));
+        Assert.Contains("ZipInstallStaging.SelectUniquePrimary(extracted.DiscoveredExecutables", online, StringComparison.Ordinal);
+        Assert.Contains("ZipInstallStaging.SelectUniquePrimary(extracted.DiscoveredExecutables", main, StringComparison.Ordinal);
+        Assert.DoesNotContain("extracted.DiscoveredExecutables.FirstOrDefault()", online, StringComparison.Ordinal);
+        Assert.DoesNotContain("extracted.DiscoveredExecutables.FirstOrDefault()", main, StringComparison.Ordinal);
+        Assert.Contains("return isZip && !publishPayload ? string.Empty : finalExecutablePath;", online, StringComparison.Ordinal);
+        Assert.Contains("staging.Commit(overwriteExisting || publishPayload", online, StringComparison.Ordinal);
+        Assert.Contains("var result = await Task.Run(", refresh, StringComparison.Ordinal);
+        Assert.Contains("_availability.Inspect(entry, includeFileVersion: false)", refresh, StringComparison.Ordinal);
+        Assert.Contains("generation != _catalogGeneration", refresh, StringComparison.Ordinal);
+        Assert.Contains("InvalidateMediaSnapshots()", refresh, StringComparison.Ordinal);
+    }
+
     private static string FindRepoRoot()
     {
         string? dir = AppContext.BaseDirectory;

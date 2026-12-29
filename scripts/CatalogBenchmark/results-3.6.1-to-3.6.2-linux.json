@@ -1,0 +1,263 @@
+{
+  "methodology": "Actual Core methods only: inspect registered, discover unregistered, inspect discovered. Candidate stock mapping normalized in memory; no configuration service writes. Baseline-full and candidate-full include metadata; candidate-initial excludes version reads. Rotating warm-cache order, no WPF render or first-frame measurement. Synthetic files are inert small text fixtures, not PE installers. No program hashes read.",
+  "os": "Debian GNU/Linux 13 (trixie)",
+  "runtime": "10.0.16",
+  "synthetic": true,
+  "rounds": 5,
+  "fixtures": {
+    "appParents": 135,
+    "directoryCount": 281,
+    "fileCount": 2280,
+    "registered": 55
+  },
+  "baseline": {
+    "version": "3.6.1",
+    "coreDllSha256": "14C77B4B0898A47A4284F4D7AAD961796817D4197BCD480F96999B482379CC65"
+  },
+  "candidate": {
+    "version": "3.6.2",
+    "coreDllSha256": "BEE21172C86B47EE02B59A9C1ABBEBBB282D91908E56E8D04AC2D0F6B841A474"
+  },
+  "aggregates": [
+    {
+      "mode": "baseline-full",
+      "totalMedianMs": 117.9902,
+      "registeredMedianMs": 78.1028,
+      "discoveryMedianMs": 39.99640000000001,
+      "discoveredInspectMedianMs": 2.546599999999998,
+      "allocatedMedianBytes": 12915064,
+      "discoveredCounts": [
+        81
+      ]
+    },
+    {
+      "mode": "candidate-full",
+      "totalMedianMs": 8.7701,
+      "registeredMedianMs": 3.897,
+      "discoveryMedianMs": 1.395,
+      "discoveredInspectMedianMs": 3.478099999999999,
+      "allocatedMedianBytes": 2836576,
+      "discoveredCounts": [
+        80
+      ]
+    },
+    {
+      "mode": "candidate-initial",
+      "totalMedianMs": 6.2862,
+      "registeredMedianMs": 2.6283,
+      "discoveryMedianMs": 2.0880000000000005,
+      "discoveredInspectMedianMs": 2.1333,
+      "allocatedMedianBytes": 2134408,
+      "discoveredCounts": [
+        80
+      ]
+    }
+  ],
+  "initialVsFullPathEquivalent": true,
+  "initialVsFullStateEquivalent": true,
+  "registeredIdentityDifferences": [
+    {
+      "id": "office-pro-plus",
+      "baseline": {
+        "Id": "office-pro-plus",
+        "Primary": "Programs/Storage/MiniTool Partition Wizard/Installer/setup.exe",
+        "Installer": "Programs/Storage/MiniTool Partition Wizard/Installer/setup.exe",
+        "Portable": null,
+        "State": "InstallerFound"
+      },
+      "candidate": {
+        "Id": "office-pro-plus",
+        "Primary": null,
+        "Installer": null,
+        "Portable": null,
+        "State": "NotDownloaded"
+      }
+    },
+    {
+      "id": "adb-appcontrol",
+      "baseline": {
+        "Id": "adb-appcontrol",
+        "Primary": "Programs/AndroidTools/ADB AppControl/Portable/ADBAppControl.exe",
+        "Installer": "Programs/AndroidTools/ADB AppControl/Portable/ADBAppControl.exe",
+        "Portable": "Programs/AndroidTools/ADB AppControl/Portable/ADBAppControl.exe",
+        "State": "InstallerFound"
+      },
+      "candidate": {
+        "Id": "adb-appcontrol",
+        "Primary": null,
+        "Installer": null,
+        "Portable": "Programs/AndroidTools/ADB AppControl/Portable/ADBAppControl.exe",
+        "State": "PortableFound"
+      }
+    },
+    {
+      "id": "missing-generic",
+      "baseline": {
+        "Id": "missing-generic",
+        "Primary": "Programs/Storage/MiniTool Partition Wizard/Installer/setup.exe",
+        "Installer": "Programs/Storage/MiniTool Partition Wizard/Installer/setup.exe",
+        "Portable": null,
+        "State": "InstallerFound"
+      },
+      "candidate": {
+        "Id": "missing-generic",
+        "Primary": null,
+        "Installer": null,
+        "Portable": null,
+        "State": "NotDownloaded"
+      }
+    }
+  ],
+  "samples": [
+    {
+      "Mode": "baseline-full",
+      "Round": 1,
+      "RegisteredMs": 57.59,
+      "DiscoveryMs": 29.002499999999998,
+      "DiscoveredInspectMs": 2.1918000000000006,
+      "TotalMs": 88.7843,
+      "AllocatedBytes": 12917344,
+      "DiscoveredCount": 81
+    },
+    {
+      "Mode": "candidate-full",
+      "Round": 1,
+      "RegisteredMs": 3.4137,
+      "DiscoveryMs": 1.2741000000000002,
+      "DiscoveredInspectMs": 2.0249999999999995,
+      "TotalMs": 6.7128,
+      "AllocatedBytes": 2837432,
+      "DiscoveredCount": 80
+    },
+    {
+      "Mode": "candidate-initial",
+      "Round": 1,
+      "RegisteredMs": 2.0221,
+      "DiscoveryMs": 1.1636000000000002,
+      "DiscoveredInspectMs": 1.8227999999999995,
+      "TotalMs": 5.0085,
+      "AllocatedBytes": 2134408,
+      "DiscoveredCount": 80
+    },
+    {
+      "Mode": "candidate-full",
+      "Round": 2,
+      "RegisteredMs": 3.0863,
+      "DiscoveryMs": 1.3560000000000003,
+      "DiscoveredInspectMs": 2.194,
+      "TotalMs": 6.6363,
+      "AllocatedBytes": 2836576,
+      "DiscoveredCount": 80
+    },
+    {
+      "Mode": "candidate-initial",
+      "Round": 2,
+      "RegisteredMs": 2.6283,
+      "DiscoveryMs": 2.0880000000000005,
+      "DiscoveredInspectMs": 1.5698999999999996,
+      "TotalMs": 6.2862,
+      "AllocatedBytes": 2134408,
+      "DiscoveredCount": 80
+    },
+    {
+      "Mode": "baseline-full",
+      "Round": 2,
+      "RegisteredMs": 75.356,
+      "DiscoveryMs": 39.99640000000001,
+      "DiscoveredInspectMs": 2.404299999999992,
+      "TotalMs": 117.7567,
+      "AllocatedBytes": 12915288,
+      "DiscoveredCount": 81
+    },
+    {
+      "Mode": "candidate-initial",
+      "Round": 3,
+      "RegisteredMs": 2.5644,
+      "DiscoveryMs": 1.5594000000000001,
+      "DiscoveredInspectMs": 2.1333,
+      "TotalMs": 6.2571,
+      "AllocatedBytes": 2135264,
+      "DiscoveredCount": 80
+    },
+    {
+      "Mode": "baseline-full",
+      "Round": 3,
+      "RegisteredMs": 78.1028,
+      "DiscoveryMs": 37.3408,
+      "DiscoveredInspectMs": 2.546599999999998,
+      "TotalMs": 117.9902,
+      "AllocatedBytes": 12915064,
+      "DiscoveredCount": 81
+    },
+    {
+      "Mode": "candidate-full",
+      "Round": 3,
+      "RegisteredMs": 3.897,
+      "DiscoveryMs": 1.395,
+      "DiscoveredInspectMs": 3.478099999999999,
+      "TotalMs": 8.7701,
+      "AllocatedBytes": 2837432,
+      "DiscoveredCount": 80
+    },
+    {
+      "Mode": "baseline-full",
+      "Round": 4,
+      "RegisteredMs": 92.1383,
+      "DiscoveryMs": 41.38680000000001,
+      "DiscoveredInspectMs": 4.125100000000003,
+      "TotalMs": 137.6502,
+      "AllocatedBytes": 12915064,
+      "DiscoveredCount": 81
+    },
+    {
+      "Mode": "candidate-full",
+      "Round": 4,
+      "RegisteredMs": 7.1043,
+      "DiscoveryMs": 2.8691999999999993,
+      "DiscoveredInspectMs": 3.9930000000000003,
+      "TotalMs": 13.9665,
+      "AllocatedBytes": 2836576,
+      "DiscoveredCount": 80
+    },
+    {
+      "Mode": "candidate-initial",
+      "Round": 4,
+      "RegisteredMs": 5.2106,
+      "DiscoveryMs": 2.6895,
+      "DiscoveredInspectMs": 3.2498000000000005,
+      "TotalMs": 11.1499,
+      "AllocatedBytes": 2135264,
+      "DiscoveredCount": 80
+    },
+    {
+      "Mode": "candidate-full",
+      "Round": 5,
+      "RegisteredMs": 5.6524,
+      "DiscoveryMs": 2.5663,
+      "DiscoveredInspectMs": 3.994999999999999,
+      "TotalMs": 12.2137,
+      "AllocatedBytes": 2836576,
+      "DiscoveredCount": 80
+    },
+    {
+      "Mode": "candidate-initial",
+      "Round": 5,
+      "RegisteredMs": 4.7299,
+      "DiscoveryMs": 2.9688,
+      "DiscoveredInspectMs": 3.8120000000000003,
+      "TotalMs": 11.5107,
+      "AllocatedBytes": 2134408,
+      "DiscoveredCount": 80
+    },
+    {
+      "Mode": "baseline-full",
+      "Round": 5,
+      "RegisteredMs": 86.3916,
+      "DiscoveryMs": 42.6827,
+      "DiscoveredInspectMs": 4.0981000000000165,
+      "TotalMs": 133.1724,
+      "AllocatedBytes": 12914208,
+      "DiscoveredCount": 81
+    }
+  ]
+}

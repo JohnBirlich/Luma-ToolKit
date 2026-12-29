@@ -562,9 +562,11 @@ public sealed class ProgramsStructureService : IProgramsStructureService
 
             try
             {
-                // A canonical program folder is present only when an EXE exists below its app-name folder.
-                bool hasExecutable = Directory.EnumerateFiles(appDirectory, "*", SearchOption.AllDirectories)
-                    .Any(file => Path.GetExtension(file).Equals(".exe", StringComparison.OrdinalIgnoreCase));
+                // Include all supported launcher file types; notes and DLLs alone are not launchable.
+                bool hasExecutable = Directory.EnumerateFiles(appDirectory, "*", new EnumerationOptions
+                    { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint })
+                    .Any(file => new[] { ".exe", ".msi", ".msix", ".bat", ".cmd", ".ps1" }
+                        .Contains(Path.GetExtension(file), StringComparer.OrdinalIgnoreCase));
                 if (!hasExecutable)
                 {
                     result.Add(Path.GetRelativePath(rootDirectory, appDirectory).Replace('\\', '/'));

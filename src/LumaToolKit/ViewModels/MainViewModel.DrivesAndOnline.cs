@@ -36,6 +36,8 @@ public sealed partial class MainViewModel
     // Live online search state
     private string _onlineSearchQuery = string.Empty;
     private bool _isOnlineSearching;
+    private bool _onlineDownloadInProgress;
+    private bool _driveAuditInProgress;
     private string _onlineSearchStatus = "Введите название (например Steam, Telegram, Rufus, 7zip), Winget ID (Valve.Steam) или GitHub repo (owner/repo).";
 
     public ObservableCollection<DriveProgramsAuditResult> AuditedDrives { get; } = [];
@@ -142,10 +144,10 @@ public sealed partial class MainViewModel
                 autoCreate: UsbStructureAutomationPolicy.ShouldCreateMissingFoldersDuringAudit(_settings),
                 showToast: true));
 
-        RepairDriveStructureCommand = new RelayCommand<DriveProgramsAuditResult>(RepairDriveStructure);
-        InitializeDriveStructureCommand = new RelayCommand<DriveProgramsAuditResult>(InitializeDriveStructure);
-        ActivateDriveStorageCommand = new AsyncRelayCommand<DriveProgramsAuditResult>(ActivateDriveStorageAsync);
-        ResetToLauncherStorageCommand = new AsyncRelayCommand(ResetToLauncherStorageAsync, () => _paths.IsUsingExternalStorageRoot);
+        RepairDriveStructureCommand = new RelayCommand<DriveProgramsAuditResult>(RepairDriveStructure, d => d is not null && CanReloadOrSwitchStorage());
+        InitializeDriveStructureCommand = new RelayCommand<DriveProgramsAuditResult>(InitializeDriveStructure, d => d is not null && CanReloadOrSwitchStorage());
+        ActivateDriveStorageCommand = new AsyncRelayCommand<DriveProgramsAuditResult>(ActivateDriveStorageAsync, d => d is { HasProgramsFolder: true } && CanReloadOrSwitchStorage());
+        ResetToLauncherStorageCommand = new AsyncRelayCommand(ResetToLauncherStorageAsync, () => _paths.IsUsingExternalStorageRoot && CanReloadOrSwitchStorage());
         OpenAuditedDriveProgramsCommand = new RelayCommand<DriveProgramsAuditResult>(OpenAuditedDrivePrograms);
         OpenAddAppsGuideCommand = new RelayCommand(() => _dialogs.ShowAddAppsGuide());
 
@@ -153,10 +155,10 @@ public sealed partial class MainViewModel
         ClearOnlineSearchCommand = new RelayCommand(ClearOnlineSearch);
         OpenOnlineWebSearchCommand = new RelayCommand<string>(OpenOnlineWebSearch);
         OpenOnlineResultWebsiteCommand = new RelayCommand<OnlineSearchResultItem>(OpenOnlineResultWebsite);
-        ResolveAndDownloadOnlineResultCommand = new AsyncRelayCommand<OnlineSearchResultItem>(ResolveAndDownloadOnlineResultAsync);
-        AddOnlineResultToCatalogCommand = new RelayCommand<OnlineSearchResultItem>(AddOnlineResultToCatalog);
-        ResolveSourceOnlineCommand = new AsyncRelayCommand<SourceItemViewModel>(ResolveSourceOnlineAsync);
-        FindCardOnlineCommand = new AsyncRelayCommand<AppCardViewModel>(FindCardOnlineAsync);
+        ResolveAndDownloadOnlineResultCommand = new AsyncRelayCommand<OnlineSearchResultItem>(ResolveAndDownloadOnlineResultAsync, r => r is not null && IsDriveAvailable && CanStartStorageOperation());
+        AddOnlineResultToCatalogCommand = new RelayCommand<OnlineSearchResultItem>(AddOnlineResultToCatalog, r => r is not null && CanStartStorageOperation());
+        ResolveSourceOnlineCommand = new AsyncRelayCommand<SourceItemViewModel>(ResolveSourceOnlineAsync, r => r is not null && IsDriveAvailable && CanStartStorageOperation());
+        FindCardOnlineCommand = new AsyncRelayCommand<AppCardViewModel>(FindCardOnlineAsync, c => CanUseCard(c) && CanStartStorageOperation());
 
         UpdateActiveStorageIndicators();
     }
@@ -182,15 +184,19 @@ public sealed partial class MainViewModel
 
     private async Task RunMultiDriveProgramsAuditAsync(bool autoCreate, bool showToast)
     {
+        if (_disposed || _driveAuditInProgress || IsRefreshing || IsStorageSwitching) return;
+        _driveAuditInProgress = true;
+        long generation = _catalogGeneration;
         try
         {
-            AppEntry[] entries = _allCards.Select(card => card.Entry).ToArray();
+            AppEntry[] entries = _allCards.Where(card => !card.IsFolderDerived).Select(card => card.Entry.Clone()).ToArray();
             AllDrivesAuditSummary summary = await Task.Run(() => _programsStructure.AuditAllDrives(
                 apps: entries,
                 autoCreateMissingOnExistingPrograms: autoCreate,
                 includeLauncherRootEvenIfMissing: false,
                 createGuideFile: false));
 
+            if (_disposed || generation != _catalogGeneration) return;
             AuditedDrives.Clear();
             foreach (DriveProgramsAuditResult drive in summary.Drives) AuditedDrives.Add(drive);
             DetectedProgramsDrivesCount = summary.DrivesWithProgramsCount;
@@ -219,14 +225,20 @@ public sealed partial class MainViewModel
             DriveAuditSummaryText = $"Не удалось завершить проверку дисков: {ex.Message}";
             DriveAuditAccentHex = "#FBBF24";
         }
+        finally { _driveAuditInProgress = false; }
     }
 
     private void RepairDriveStructure(DriveProgramsAuditResult? drive)
     {
-        if (drive is null) return;
+        if (drive is null || !CanReloadOrSwitchStorage()) return;
+        long generation = _catalogGeneration;
+        if (!string.Equals(drive.DriveRoot, _paths.ActiveStorageRoot, StringComparison.OrdinalIgnoreCase) &&
+            !_dialogs.ShowConfirm("Досоздать папки на выбранном диске?", $"Папки будут созданы в {drive.DriveRoot}.",
+                "Существующие файлы не удаляются.", "Досоздать", "Отмена", isDanger: true)) return;
+        if (generation != _catalogGeneration || !CanReloadOrSwitchStorage()) return;
         var result = _programsStructure.EnsureHierarchyAtRoot(
             drive.DriveRoot,
-            _allCards.Select(c => c.Entry),
+            _allCards.Where(c => !c.IsFolderDerived).Select(c => c.Entry),
             createProgramsIfMissing: false,
             autoCreateMissing: true,
             createGuideFile: true);
@@ -237,19 +249,20 @@ public sealed partial class MainViewModel
 
     private void InitializeDriveStructure(DriveProgramsAuditResult? drive)
     {
-        if (drive is null) return;
+        if (drive is null || !CanReloadOrSwitchStorage()) return;
+        long generation = _catalogGeneration;
         bool confirmed = _dialogs.ShowConfirm(
             "Создать структуру папок на диске?",
             $"Создать полную иерархию папок Luma-ToolKit в «{drive.DriveRoot}»?",
             $"Будет создана точная структура Programs\\ (34 физические категории, 127 папок приложений; Utilities не создаётся), Runtimes\\Visual-C-Runtimes-All-in-One-Jul-2025, Scripts\\ и файл HOW_TO_ADD_APPS.txt. Папка Drivers не создаётся.\nСуществующие файлы не затрагиваются.",
             "Создать структуру",
-            "Отмена");
+            "Отмена", isDanger: true);
 
-        if (!confirmed) return;
+        if (!confirmed || generation != _catalogGeneration || !CanReloadOrSwitchStorage()) return;
 
         var result = _programsStructure.EnsureHierarchyAtRoot(
             drive.DriveRoot,
-            _allCards.Select(c => c.Entry),
+            _allCards.Where(c => !c.IsFolderDerived).Select(c => c.Entry),
             createProgramsIfMissing: true,
             autoCreateMissing: true,
             createGuideFile: true);
@@ -262,7 +275,7 @@ public sealed partial class MainViewModel
 
     private async Task ActivateDriveStorageAsync(DriveProgramsAuditResult? drive)
     {
-        if (drive is null || !drive.HasProgramsFolder || IsStorageSwitching) return;
+        if (drive is null || !drive.HasProgramsFolder || !CanReloadOrSwitchStorage()) return;
         _paths.SetExternalStorageRoot(drive.IsLauncherDrive ? null : drive.DriveRoot);
         _settings.SelectedStorageRoot = _paths.ActiveStorageRoot;
         PersistSettingsSafely();
@@ -273,7 +286,7 @@ public sealed partial class MainViewModel
 
     private async Task ResetToLauncherStorageAsync()
     {
-        if (!_paths.IsUsingExternalStorageRoot || IsStorageSwitching) return;
+        if (!_paths.IsUsingExternalStorageRoot || !CanReloadOrSwitchStorage()) return;
         _paths.SetExternalStorageRoot(null);
         _settings.SelectedStorageRoot = _paths.UsbContainerDirectory;
         PersistSettingsSafely();
@@ -389,7 +402,8 @@ public sealed partial class MainViewModel
 
     private async Task ResolveSourceOnlineAsync(SourceItemViewModel? item)
     {
-        if (item is null) return;
+        if (item is null || !IsDriveAvailable || !CanStartStorageOperation()) return;
+        long mediaGeneration = _catalogGeneration;
 
         AppCardViewModel? linked = _allCards.FirstOrDefault(c =>
             string.Equals(c.Entry.EffectiveSourceId, item.Id, StringComparison.OrdinalIgnoreCase));
@@ -414,6 +428,7 @@ public sealed partial class MainViewModel
         {
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(35));
             OnlineResolveResult resolved = await _onlineSearch.ResolveAppOnlineAsync(syntheticApp, item.Entry, cts.Token);
+            if (mediaGeneration != _catalogGeneration || !IsDriveAvailable) return;
 
             if (!resolved.Success || resolved.Candidates.Count == 0)
             {
@@ -467,7 +482,8 @@ public sealed partial class MainViewModel
 
     private async Task ResolveAndDownloadOnlineResultAsync(OnlineSearchResultItem? result)
     {
-        if (result is null) return;
+        if (result is null || !IsDriveAvailable || !CanStartStorageOperation()) return;
+        long mediaGeneration = _catalogGeneration;
 
         // If already matched to a catalog source, reuse its rich resolver
         if (result.IsInCatalog)
@@ -481,95 +497,101 @@ public sealed partial class MainViewModel
             }
         }
 
-        OnlineSearchStatus = $"Получение официальных файлов для «{result.Title}»...";
-        IsOnlineSearching = true;
-        OnlineDownloadCandidate? chosen = null;
-
+        _onlineDownloadInProgress = true;
         try
         {
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            OnlineSearchStatus = $"Получение официальных файлов для «{result.Title}»...";
+            IsOnlineSearching = true;
+            OnlineDownloadCandidate? chosen = null;
 
-            if (!string.IsNullOrWhiteSpace(result.DirectDownloadUrl) &&
-                Uri.TryCreate(result.DirectDownloadUrl, UriKind.Absolute, out Uri? directUri))
+            try
             {
-                string fileName = !string.IsNullOrWhiteSpace(result.SuggestedFileName)
-                    ? result.SuggestedFileName
-                    : Path.GetFileName(directUri.AbsolutePath);
-                if (string.IsNullOrWhiteSpace(fileName)) fileName = $"{IdGenerator.Slugify(result.Title)}.exe";
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-                bool isZip = fileName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase);
-                chosen = new OnlineDownloadCandidate(
-                    result.Title,
-                    result.SourceKind,
-                    result.Version,
-                    "x64",
-                    fileName,
-                    result.DirectDownloadUrl,
-                    directUri.Host,
-                    result.Sha256,
-                    result.SizeBytes,
-                    result.HasPortableVersion == true,
-                    isZip,
-                    isZip ? "zip" : "exe",
-                    result.WebsiteUrl,
-                    result.DistributionNote);
+                if (!string.IsNullOrWhiteSpace(result.DirectDownloadUrl) &&
+                    Uri.TryCreate(result.DirectDownloadUrl, UriKind.Absolute, out Uri? directUri))
+                {
+                    string fileName = !string.IsNullOrWhiteSpace(result.SuggestedFileName)
+                        ? result.SuggestedFileName
+                        : Path.GetFileName(directUri.AbsolutePath);
+                    if (string.IsNullOrWhiteSpace(fileName)) fileName = $"{IdGenerator.Slugify(result.Title)}.exe";
+
+                    bool isZip = fileName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase);
+                    chosen = new OnlineDownloadCandidate(
+                        result.Title,
+                        result.SourceKind,
+                        result.Version,
+                        "x64",
+                        fileName,
+                        result.DirectDownloadUrl,
+                        directUri.Host,
+                        result.Sha256,
+                        result.SizeBytes,
+                        result.HasPortableVersion == true,
+                        isZip,
+                        isZip ? "zip" : "exe",
+                        result.WebsiteUrl,
+                        result.DistributionNote);
+                }
+                else if (!string.IsNullOrWhiteSpace(result.WingetId))
+                {
+                    var list = await _onlineSearch.ResolveWingetPackageAsync(result.WingetId, cts.Token);
+                    chosen = list.FirstOrDefault();
+                }
+                else if (!string.IsNullOrWhiteSpace(result.GitHubRepo))
+                {
+                    var list = await _onlineSearch.ResolveGitHubReleaseAsync(
+                        result.GitHubRepo,
+                        preferPortable: result.SuggestedProgramType == ProgramType.Portable,
+                        cts.Token);
+                    chosen = list.FirstOrDefault();
+                }
             }
-            else if (!string.IsNullOrWhiteSpace(result.WingetId))
+            catch (Exception ex)
             {
-                var list = await _onlineSearch.ResolveWingetPackageAsync(result.WingetId, cts.Token);
-                chosen = list.FirstOrDefault();
+                OnlineSearchStatus = $"Ошибка получения релиза: {ex.Message}";
+                _dialogs.ShowMessage("Ошибка онлайн-поиска", ex.Message, result.WebsiteUrl, DialogTone.Warning);
+                return;
             }
-            else if (!string.IsNullOrWhiteSpace(result.GitHubRepo))
+            finally
             {
-                var list = await _onlineSearch.ResolveGitHubReleaseAsync(
-                    result.GitHubRepo,
-                    preferPortable: result.SuggestedProgramType == ProgramType.Portable,
-                    cts.Token);
-                chosen = list.FirstOrDefault();
+                IsOnlineSearching = false;
             }
-        }
-        catch (Exception ex)
-        {
-            OnlineSearchStatus = $"Ошибка получения релиза: {ex.Message}";
-            _dialogs.ShowMessage("Ошибка онлайн-поиска", ex.Message, result.WebsiteUrl, DialogTone.Warning);
-            return;
-        }
-        finally
-        {
-            IsOnlineSearching = false;
-        }
 
-        if (chosen is null)
-        {
-            OnlineSearchStatus = $"У «{result.Title}» не найдено прямых Windows-файлов (.exe / .msi / .zip).";
-            if (!string.IsNullOrWhiteSpace(result.WebsiteUrl) &&
-                _dialogs.ShowConfirm(
-                    "Прямой Windows-файл не найден",
-                    $"В последнем релизе «{result.Title}» не обнаружен готовый .exe / .msi / .zip.",
-                    $"Открыть страницу проекта в браузере?\n{result.WebsiteUrl}",
-                    "Открыть страницу",
-                    "Отмена"))
+            if (mediaGeneration != _catalogGeneration || !IsDriveAvailable) return;
+            if (chosen is null)
             {
-                _launcher.OpenUrl(result.WebsiteUrl, null, out _);
+                OnlineSearchStatus = $"У «{result.Title}» не найдено прямых Windows-файлов (.exe / .msi / .zip).";
+                if (!string.IsNullOrWhiteSpace(result.WebsiteUrl) &&
+                    _dialogs.ShowConfirm(
+                        "Прямой Windows-файл не найден",
+                        $"В последнем релизе «{result.Title}» не обнаружен готовый .exe / .msi / .zip.",
+                        $"Открыть страницу проекта в браузере?\n{result.WebsiteUrl}",
+                        "Открыть страницу",
+                        "Отмена"))
+                {
+                    _launcher.OpenUrl(result.WebsiteUrl, null, out _);
+                }
+                return;
             }
-            return;
-        }
 
-        string savedPath = await ConfirmAndDownloadCandidateAsync(
-            appName: result.Title,
-            publisher: result.Publisher,
-            candidate: chosen,
-            linkedCard: null,
-            sourceVm: null,
-            hasPortableVersion: result.HasPortableVersion,
-            distributionNote: result.DistributionNote,
-            extraAlternativesCount: 0,
-            suggestedCategory: result.SuggestedCategory);
+            string savedPath = await ConfirmAndDownloadCandidateAsync(
+                appName: result.Title,
+                publisher: result.Publisher,
+                candidate: chosen,
+                linkedCard: null,
+                sourceVm: null,
+                hasPortableVersion: result.HasPortableVersion,
+                distributionNote: result.DistributionNote,
+                extraAlternativesCount: 0,
+                suggestedCategory: result.SuggestedCategory);
 
-        if (!string.IsNullOrWhiteSpace(savedPath))
-        {
-            AddOrUpdateCustomEntryFromOnline(result, chosen, savedPath);
+            if (mediaGeneration == _catalogGeneration && IsDriveAvailable && !string.IsNullOrWhiteSpace(savedPath))
+            {
+                AddOrUpdateCustomEntryFromOnline(result, chosen, savedPath);
+            }
         }
+        finally { _onlineDownloadInProgress = false; }
     }
 
     private async Task<string> ConfirmAndDownloadCandidateAsync(
@@ -583,6 +605,7 @@ public sealed partial class MainViewModel
         int extraAlternativesCount,
         string suggestedCategory = "Other")
     {
+        long mediaGeneration = _catalogGeneration;
         if (sourceVm is not null)
         {
             sourceVm.StatusMessage = $"Проверка файла (HTTP HEAD): {candidate.FileName}...";
@@ -590,6 +613,7 @@ public sealed partial class MainViewModel
 
         using var probeCts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         RemoteFileProbeResult probe = await _downloader.ProbeAsync(candidate.DownloadUrl, probeCts.Token);
+        if (mediaGeneration != _catalogGeneration || !IsDriveAvailable) return string.Empty;
 
         string effectiveUrl = probe.Success ? probe.Url : candidate.DownloadUrl;
         string effectiveHost = probe.Success ? probe.Host : candidate.Host;
@@ -647,14 +671,15 @@ public sealed partial class MainViewModel
             ? $"Доступно ещё вариантов в релизе: {extraAlternativesCount} (выбран наиболее подходящий для x64).\n"
             : string.Empty;
 
+        bool overwriteExisting = File.Exists(destPath);
         bool confirmed = _dialogs.ShowConfirm(
-            $"Скачать «{appName}» из официального источника?",
+            overwriteExisting ? $"Заменить существующий файл «{appName}»?" : $"Скачать «{appName}» из официального источника?",
             $"Найден официальный файл: {candidate.FileName} ({candidate.FormatBadge})",
             $"{portableNotice}{noteLine}Источник: {candidate.OriginLabel}\nВерсия: {candidate.Version} · Архитектура: {candidate.Architecture}\nХост: {effectiveHost}\nURL: {effectiveUrl}\nРазмер: {sizeText}\nИздатель: {publisher}\n{shaLine}{altLine}Сохранить в: {destPath}\n\nФайл НЕ будет запущен автоматически после загрузки.",
             "Скачать файл",
-            "Отмена");
+            "Отмена", isDanger: overwriteExisting);
 
-        if (!confirmed)
+        if (!confirmed || mediaGeneration != _catalogGeneration || !MediaStillMatches())
         {
             if (sourceVm is not null) sourceVm.StatusMessage = "Загрузка отменена пользователем.";
             OnlineSearchStatus = $"Загрузка «{appName}» отменена.";
@@ -719,7 +744,7 @@ public sealed partial class MainViewModel
                 if (sourceVm is not null) sourceVm.StatusMessage = $"Заблокировано · {blockReason}";
                 OnlineSearchStatus = $"«{appName}»: {blockReason}";
                 _logger.Error("Download", $"«{appName}»: {blockReason} | {verify.Summary}");
-                ReinspectAllCards(reloadIcons: false);
+                await ReinspectAllCardsAsync(reloadIcons: false);
                 SyncSourcesLinkedCards();
 
                 _dialogs.ShowMessage(
@@ -737,7 +762,7 @@ public sealed partial class MainViewModel
             bool publishPayload = false;
             if (isZip)
             {
-                ZipExtractResult extracted = await Task.Run(() => staging.Extract(_downloader), cancellationToken);
+                ZipExtractResult extracted = await Task.Run(() => staging.Extract(_downloader, cancellationToken), cancellationToken);
                 if (!extracted.Success)
                 {
                     string zipErr = $"Повреждённый или небезопасный ZIP-архив ({extracted.ErrorMessage}). Существующая папка не изменена.";
@@ -748,9 +773,8 @@ public sealed partial class MainViewModel
                 }
 
                 string? expectedName = Path.GetFileName(linkedCard?.Entry.EffectiveExecutablePath);
-                string? primaryPath = extracted.DiscoveredExecutables.FirstOrDefault(path =>
-                    string.Equals(Path.GetFileName(path), expectedName, StringComparison.OrdinalIgnoreCase))
-                    ?? extracted.DiscoveredExecutables.FirstOrDefault();
+                string? primaryPath = ZipInstallStaging.SelectUniquePrimary(extracted.DiscoveredExecutables,
+                    expectedName, allowSingleWithoutExpected: linkedCard is null);
                 var (primary, rejected) = await staging.VerifyPayloadAsync(
                     _verification, primaryPath, publisher, cancellationToken);
                 if (rejected is not null)
@@ -763,12 +787,21 @@ public sealed partial class MainViewModel
                     return string.Empty;
                 }
 
-                publishPayload = _dialogs.ShowConfirm(
-                    "Распаковать скачанный ZIP-архив?",
-                    $"Архив «{Path.GetFileName(dl.SavedFilePath)}» загружен и проверен.",
-                    $"Распаковать содержимое в папку:\n{targetFolder}\n\nОдноимённые файлы могут быть заменены. Автозапуска нет.",
-                    "Распаковать сейчас",
-                    "Оставить ZIP");
+                if (primaryPath is not null)
+                {
+                    publishPayload = _dialogs.ShowConfirm(
+                        "Распаковать скачанный ZIP-архив?",
+                        $"Архив проверен. Выбран запускаемый файл: {Path.GetFileName(primaryPath)}.",
+                        $"Распаковать содержимое в папку:\n{targetFolder}\n\nОдноимённые файлы, включая архив, могут быть заменены. Автозапуска нет.",
+                        "Распаковать сейчас",
+                        "Оставить ZIP", isDanger: true);
+                }
+                else
+                {
+                    extractInfo = "\nОднозначный запускаемый файл не найден. Сохранён только ZIP; карточка запуска не создаётся.";
+                }
+                if (!publishPayload && primaryPath is not null)
+                    extractInfo = "\nПользователь выбрал сохранить ZIP без распаковки.";
                 if (publishPayload)
                 {
                     extractInfo = $"\nРаспаковано файлов: {extracted.ExtractedFileCount}.";
@@ -781,7 +814,7 @@ public sealed partial class MainViewModel
                 }
             }
 
-            await Task.Run(() => staging.Commit(overwriteExisting: true, cancellationToken, includePayload: publishPayload),
+            await Task.Run(() => staging.Commit(overwriteExisting || publishPayload, cancellationToken, includePayload: publishPayload),
                 cancellationToken);
             string savedPath = staging.CommittedArchivePath;
             finalExecutablePath = string.Equals(finalExecutablePath, dl.SavedFilePath, StringComparison.Ordinal)
@@ -798,7 +831,7 @@ public sealed partial class MainViewModel
             if (sourceVm is not null) sourceVm.StatusMessage = summary;
             OnlineSearchStatus = $"«{appName}»: {summary}";
 
-            ReinspectAllCards(reloadIcons: true);
+            await ReinspectAllCardsAsync(reloadIcons: true);
             SyncSourcesLinkedCards();
 
             _dialogs.ShowMessage(
@@ -809,7 +842,7 @@ public sealed partial class MainViewModel
                     ? DialogTone.Warning
                     : DialogTone.Success);
 
-            return finalExecutablePath;
+            return isZip && !publishPayload ? string.Empty : finalExecutablePath;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -835,7 +868,7 @@ public sealed partial class MainViewModel
 
     private void AddOnlineResultToCatalog(OnlineSearchResultItem? result)
     {
-        if (result is null) return;
+        if (result is null || !CanStartStorageOperation()) return;
         if (result.IsInCatalog)
         {
             ShowToast($"«{result.Title}» уже есть в каталоге apps.json.", "#22D3EE");
@@ -907,6 +940,7 @@ public sealed partial class MainViewModel
         OnlineDownloadCandidate candidate,
         string savedExecutablePath)
     {
+        long mediaGeneration = _catalogGeneration;
         string relPath = _paths.ToPortablePath(savedExecutablePath).Path;
         bool add = _dialogs.ShowConfirm(
             "Добавить в каталог apps.json?",
@@ -915,7 +949,7 @@ public sealed partial class MainViewModel
             "Добавить в каталог",
             "Не добавлять");
 
-        if (!add) return;
+        if (!add || mediaGeneration != _catalogGeneration || !IsDriveAvailable) return;
 
         ProgramType pType = candidate.IsPortable && result.HasPortableVersion != false
             ? ProgramType.Portable
@@ -994,7 +1028,7 @@ public sealed partial class MainViewModel
         ApplyManageFilter();
         SyncSourcesLinkedCards();
         ApplySourcesFilter();
-        _ = card.LoadIconAsync(_iconExtractor, CancellationToken.None);
+        StartAsyncIconLoading();
         ShowToast($"«{entry.Name}» добавлено в каталог.", "#10B981");
     }
 

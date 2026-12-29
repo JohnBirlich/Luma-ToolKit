@@ -52,7 +52,7 @@ public sealed class ProgramLauncherService : IProgramLauncherService
         }
         else
         {
-            var snapshot = _availability.Inspect(entry);
+            var snapshot = _availability.Inspect(entry, includeFileVersion: false);
             resolvedPath = snapshot.ResolvedPrimaryExecutable;
             displayConfiguredPath = !string.IsNullOrWhiteSpace(entry.MainExecutable)
                 ? entry.MainExecutable

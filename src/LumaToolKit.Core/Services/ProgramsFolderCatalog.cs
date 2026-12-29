@@ -56,7 +56,7 @@ public static class ProgramsFolderCatalog
 
         var discovered = new List<AppEntry>();
         IEnumerable<string> categories;
-        try { categories = Directory.EnumerateDirectories(root).ToArray(); }
+        try { categories = Directory.EnumerateDirectories(root, "*", SafeDirectories()).ToArray(); }
         catch { return []; }
 
         foreach (string categoryDirectory in categories)
@@ -67,7 +67,7 @@ public static class ProgramsFolderCatalog
 
             string categoryKey = CategoryCatalog.NormalizeAssignableKey(categoryFolder);
             IEnumerable<string> appDirectories;
-            try { appDirectories = Directory.EnumerateDirectories(categoryDirectory).ToArray(); }
+            try { appDirectories = Directory.EnumerateDirectories(categoryDirectory, "*", SafeDirectories()).ToArray(); }
             catch { continue; }
 
             foreach (string appDirectory in appDirectories)
@@ -78,7 +78,7 @@ public static class ProgramsFolderCatalog
                 HashSet<string> children;
                 try
                 {
-                    children = Directory.EnumerateDirectories(fullAppDirectory)
+                    children = Directory.EnumerateDirectories(fullAppDirectory, "*", SafeDirectories())
                         .Select(path => Path.GetFileName(path) ?? string.Empty)
                         .Where(name => !string.IsNullOrWhiteSpace(name))
                         .ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -91,7 +91,7 @@ public static class ProgramsFolderCatalog
                     : nameof(ProgramType.Portable);
 
                 string name = Path.GetFileName(fullAppDirectory) ?? string.Empty;
-                string id = CreateStableId(categoryKey, name, fullAppDirectory);
+                string id = CreateStableId(categoryKey, name, Path.GetRelativePath(root, fullAppDirectory));
                 discovered.Add(new AppEntry
                 {
                     Id = id,
@@ -113,19 +113,26 @@ public static class ProgramsFolderCatalog
             .ToArray();
     }
 
+    private static EnumerationOptions SafeDirectories() => new()
+    {
+        AttributesToSkip = FileAttributes.ReparsePoint,
+        IgnoreInaccessible = true,
+        RecurseSubdirectories = false
+    };
+
     private static StringComparer PathComparer => OperatingSystem.IsWindows()
         ? StringComparer.OrdinalIgnoreCase
         : StringComparer.Ordinal;
 
     private static string Normalize(string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
 
-    private static string CreateStableId(string category, string name, string fullPath)
+    private static string CreateStableId(string category, string name, string relativePath)
     {
         string slug = string.Join("-", (category + "-" + name)
             .ToLowerInvariant()
             .Split(new[] { ' ', '-', '_', '.', '(', ')', '[', ']' }, StringSplitOptions.RemoveEmptyEntries));
         slug = new string(slug.Where(character => char.IsLetterOrDigit(character) || character == '-').ToArray());
-        string hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Normalize(fullPath))))[..8].ToLowerInvariant();
+        string hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(relativePath.Replace('\\', '/').ToLowerInvariant())))[..8].ToLowerInvariant();
         return $"folder-{slug}-{hash}";
     }
 }

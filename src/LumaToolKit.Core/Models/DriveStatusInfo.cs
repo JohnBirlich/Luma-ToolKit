@@ -42,4 +42,5 @@ public sealed record DriveStatusInfo(
     string VentoyStatusText = "Не обнаружен",
     bool RuntimesReady = false,
     int ScriptFilesCount = 0,
-    bool HasPortableMarkers = false);
+    bool HasPortableMarkers = false,
+    string? MediaIdentity = null);

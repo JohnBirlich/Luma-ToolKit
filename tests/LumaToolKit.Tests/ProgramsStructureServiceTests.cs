@@ -73,8 +73,8 @@ public sealed class ProgramsStructureServiceTests : IDisposable
         // Both removable and Fixed drives with Programs/ are available for explicit selection.
         Assert.Equal(2, summary.DrivesWithProgramsCount);
         Assert.Equal(0, summary.TotalCreatedFolders);
-        Assert.True(summary.Drives.Any(d => d.DriveRoot == fixedDrive && d.CanActivate));
-        Assert.True(summary.Drives.Any(d => d.DriveRoot == usbWithPrograms && d.CanActivate));
+        Assert.Contains(summary.Drives, d => d.DriveRoot == fixedDrive && d.CanActivate);
+        Assert.Contains(summary.Drives, d => d.DriveRoot == usbWithPrograms && d.CanActivate);
 
         // Read-only audit leaves both drives and all user files untouched.
         Assert.Equal("ORIGINAL_CHROME_MARKER", File.ReadAllText(fixedMarker));
@@ -150,8 +150,9 @@ public sealed class ProgramsStructureServiceTests : IDisposable
         Assert.Equal(1, summary.DrivesWithProgramsCount);
         Assert.Equal(0, summary.TotalCreatedFolders);
         Assert.True(summary.TotalMissingAfter > 0);
-        Assert.DoesNotContain(summary.Drives.Single().EmptyProgramFolders, path => path == "Programs/Browsers/Chrome");
-        Assert.DoesNotContain(summary.Drives.Single().EmptyProgramFolders, path => path == "Programs/Network/qBittorrent");
+        var missingExecutables = Assert.IsAssignableFrom<IReadOnlyList<string>>(summary.Drives.Single().EmptyProgramFolders);
+        Assert.DoesNotContain(missingExecutables, path => path == "Programs/Browsers/Chrome");
+        Assert.DoesNotContain(missingExecutables, path => path == "Programs/Network/qBittorrent");
         Assert.False(File.Exists(Path.Combine(programsDir, "HOW_TO_ADD_APPS.txt")));
         Assert.False(Directory.Exists(Path.Combine(programsDir, "Browsers", "Firefox")));
         Assert.Equal("KEEP EXACTLY", File.ReadAllText(userFile));

@@ -59,7 +59,7 @@ public sealed class SettingsViewModel : ObservableObject
         OpenSourcesJsonCommand = new RelayCommand(() => OpenText(_paths.SourcesConfigPath, "sources.json"));
         OpenReadmeCommand = new RelayCommand(() => OpenText(_paths.ReadmePath, "README.txt"));
         OpenBackupsFolderCommand = new RelayCommand(() => OpenFolder(_paths.BackupsDirectory));
-        CreateUsbFoldersCommand = new RelayCommand(CreateUsbFolders);
+        CreateUsbFoldersCommand = new AsyncRelayCommand(CreateUsbFoldersAsync);
     }
 
     public event Action<bool>? CloseRequested;
@@ -470,9 +470,24 @@ public sealed class SettingsViewModel : ObservableObject
         }
     }
 
-    private void CreateUsbFolders()
+    private async Task CreateUsbFoldersAsync()
     {
-        int created = _driveMonitor.EnsureUsbFolderStructure(out string? error);
+        if (!string.Equals(SelectedStorageRoot, _paths.ActiveStorageRoot, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(ProgramsFolderOverride, _paths.CurrentFolderOverrides.Programs, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(RuntimesFolderOverride, _paths.CurrentFolderOverrides.Runtimes, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(VcRuntimesSubfolderOverride, _paths.CurrentFolderOverrides.VcRuntimesSubfolder, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(ScriptsFolderOverride, _paths.CurrentFolderOverrides.Scripts, StringComparison.OrdinalIgnoreCase))
+        {
+            ActionFeedback = "Сначала сохраните новое хранилище и настройки папок, затем создайте структуру на выбранном диске.";
+            return;
+        }
+        var result = await Task.Run(() =>
+        {
+            int createdCount = _driveMonitor.EnsureUsbFolderStructure(out string? createError);
+            return (Created: createdCount, Error: createError);
+        });
+        int created = result.Created;
+        string? error = result.Error;
         if (error is not null)
         {
             ActionFeedback = $"Ошибка: {error}";

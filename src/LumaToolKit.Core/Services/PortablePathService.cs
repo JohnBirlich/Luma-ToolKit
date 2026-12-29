@@ -202,189 +202,47 @@ public sealed class PortablePathService : IPathService
     /// </summary>
     private static string? PreferExistingLegacyOrFlatVariant(string resolved, string relativeSlashForm, string storageRoot)
     {
-        if (File.Exists(resolved) || Directory.Exists(resolved))
-        {
-            return resolved;
-        }
+        if (File.Exists(resolved) || Directory.Exists(resolved)) return resolved;
 
-        // Only handle relative Programs paths (../Programs/... or Programs/...).
-        string prefix;
-        string tail;
-        if (relativeSlashForm.StartsWith("../", StringComparison.Ordinal))
-        {
-            prefix = "../";
-            tail = relativeSlashForm[3..];
-        }
-        else
-        {
-            prefix = string.Empty;
-            tail = relativeSlashForm.TrimStart('/');
-        }
-
-        if (!tail.StartsWith("Programs/", StringComparison.OrdinalIgnoreCase))
-        {
-            return null;
-        }
-
+        string tail = relativeSlashForm.StartsWith("../", StringComparison.Ordinal)
+            ? relativeSlashForm[3..] : relativeSlashForm;
+        if (!tail.StartsWith("Programs/", StringComparison.OrdinalIgnoreCase)) return null;
         string[] segments = tail.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        if (segments.Length < 3) // Programs/<something>/<something>
+        if (segments.Length < 3 || segments.Any(part => part is "." or "..")) return null;
+
+        string flat = CategoryCatalog.IsProfileSegment(segments[1])
+            ? string.Join('/', segments.Where((_, i) => i != 1))
+            : string.Join('/', segments);
+        // Only exact, application-specific path aliases. Never search the entire
+        // drive by basename: e.g. Office setup.exe must not select MiniTool Setup.exe.
+        var candidates = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var equivalent = UsbHierarchyCatalog.GetCompatibleStockPaths(flat).Prepend(flat);
+        foreach (string path in equivalent)
         {
-            return null;
+            candidates.Add(path);
+            string rest = path["Programs/".Length..];
+            foreach (string profile in new[] { ProfileKeys.Shared, ProfileKeys.Basic, ProfileKeys.Advanced })
+                candidates.Add($"Programs/{profile}/{rest}");
         }
 
-        // segments[0] == Programs
-        string second = segments[1];
-        bool secondIsProfile = CategoryCatalog.IsProfileSegment(second);
-
-        IEnumerable<string> candidateTails;
-        if (secondIsProfile)
-        {
-            // Legacy profile-segment path -> try flat equivalent (remove profile segment).
-            string flatTail = string.Join('/', segments.Where((_, i) => i != 1));
-            candidateTails = [flatTail];
-        }
-        else
-        {
-            // Flat path -> try legacy profile-segment locations.
-            string rest = string.Join('/', segments.Skip(1));
-            candidateTails =
-            [
-                $"Programs/{ProfileKeys.Shared}/{rest}",
-                $"Programs/{ProfileKeys.Basic}/{rest}",
-                $"Programs/{ProfileKeys.Advanced}/{rest}"
-            ];
-        }
-
+        string? match = null;
         string? parentMatch = null;
-
-        foreach (string candidateTail in candidateTails)
+        foreach (string relative in candidates)
         {
-            try
+            string candidate = Path.GetFullPath(Path.Combine(storageRoot, relative.Replace('/', Path.DirectorySeparatorChar)));
+            if (File.Exists(candidate) || Directory.Exists(candidate))
             {
-                string osTail = candidateTail.Replace('/', Path.DirectorySeparatorChar);
-                if (osTail.IndexOfAny(Path.GetInvalidPathChars()) >= 0)
-                {
-                    continue;
-                }
-
-                // storageRoot is the root that contains "Programs/..." (e.g. USB root or external storage root).
-                string candidate = Path.GetFullPath(Path.Combine(storageRoot, osTail));
-                if (File.Exists(candidate) || Directory.Exists(candidate))
-                {
-                    return candidate;
-                }
-
-                // Weaker compat: exact file name may differ (legacy alias), but if the legacy
-                // program/type folder exists, return the mapped path so availability probing can
-                // find the actual file inside that folder. Keep first parent match as fallback.
-                if (parentMatch is null)
-                {
-                    string? parent = Path.GetDirectoryName(candidate);
-                    if (!string.IsNullOrWhiteSpace(parent) && Directory.Exists(parent))
-                    {
-                        parentMatch = candidate;
-                    }
-                    else
-                    {
-                        // Also accept when the program folder exists (one level up from Installer/Portable/Package).
-                        string? programFolder = UnwrapStorageSubfolderStatic(parent);
-                        if (!string.IsNullOrWhiteSpace(programFolder) && Directory.Exists(programFolder))
-                        {
-                            parentMatch = candidate;
-                        }
-                    }
-                }
+                if (match is not null && !string.Equals(match, candidate, StringComparison.OrdinalIgnoreCase))
+                    return null; // Multiple legacy copies: do not guess.
+                match = candidate;
             }
-            catch
+            else if (parentMatch is null && Directory.Exists(Path.GetDirectoryName(candidate)))
             {
-                // ignore invalid candidate
+                parentMatch = candidate;
             }
         }
-
-        // Compat for category renames/moves in the flat layout:
-        // if the same filename (or a known legacy alias) exists under Programs/*/*/<Installer|Portable|Package>/, use it.
-        // This runs before parentMatch because parentMatch may point to a non-existent canonical filename
-        // inside an existing legacy folder while the actual file has a legacy alias name.
-        try
-        {
-            string fileName = Path.GetFileName(resolved);
-            string? leaf = Path.GetFileName(Path.GetDirectoryName(resolved));
-            if (!string.IsNullOrWhiteSpace(fileName) &&
-                !string.IsNullOrWhiteSpace(leaf) &&
-                (leaf.Equals("Installer", StringComparison.OrdinalIgnoreCase) ||
-                 leaf.Equals("Portable", StringComparison.OrdinalIgnoreCase) ||
-                 leaf.Equals("Package", StringComparison.OrdinalIgnoreCase)))
-            {
-                string programsRoot = Path.Combine(storageRoot, segments[0]);
-                if (Directory.Exists(programsRoot))
-                {
-                    var nameCandidates = new List<string> { fileName };
-                    // Known legacy filename aliases (do not rename existing files).
-                    if (fileName.Equals("tor-browser-windows-x86_64.exe", StringComparison.OrdinalIgnoreCase))
-                        nameCandidates.Add("torbrowser-install-win64.exe");
-                    if (fileName.Equals("torbrowser-install-win64.exe", StringComparison.OrdinalIgnoreCase))
-                        nameCandidates.Add("tor-browser-windows-x86_64.exe");
-                    if (fileName.Equals("StarDeskSetup.exe", StringComparison.OrdinalIgnoreCase))
-                        nameCandidates.Add("StarDesk.exe");
-                    if (fileName.Equals("StarDesk.exe", StringComparison.OrdinalIgnoreCase))
-                        nameCandidates.Add("StarDeskSetup.exe");
-                    if (fileName.Equals("setup.exe", StringComparison.OrdinalIgnoreCase))
-                        nameCandidates.Add("OfficeProPlus.exe");
-                    if (fileName.Equals("OfficeProPlus.exe", StringComparison.OrdinalIgnoreCase))
-                        nameCandidates.Add("setup.exe");
-
-                    var allMatches = new List<string>();
-                    foreach (string name in nameCandidates.Distinct(StringComparer.OrdinalIgnoreCase))
-                    {
-                        allMatches.AddRange(Directory.EnumerateFiles(programsRoot, name, SearchOption.AllDirectories).Select(Path.GetFullPath));
-                    }
-
-                    // Prefer the actual resolved path's category/app context when possible (same leaf type).
-                    string? sameLeaf = allMatches.FirstOrDefault(f =>
-                        string.Equals(Path.GetFileName(Path.GetDirectoryName(f)), leaf, StringComparison.OrdinalIgnoreCase));
-                    if (!string.IsNullOrWhiteSpace(sameLeaf)) return sameLeaf;
-
-                    string? anyLeaf = allMatches.FirstOrDefault(f =>
-                    {
-                        string? parentName = Path.GetFileName(Path.GetDirectoryName(f));
-                        return parentName is not null &&
-                               (parentName.Equals("Installer", StringComparison.OrdinalIgnoreCase) ||
-                                parentName.Equals("Portable", StringComparison.OrdinalIgnoreCase) ||
-                                parentName.Equals("Package", StringComparison.OrdinalIgnoreCase));
-                    });
-                    if (!string.IsNullOrWhiteSpace(anyLeaf)) return anyLeaf;
-                }
-            }
-        }
-        catch
-        {
-            // best-effort compat only
-        }
-
-        if (parentMatch is not null)
-        {
-            return parentMatch;
-        }
-
-        return null;
-    }
-
-    private static string? UnwrapStorageSubfolderStatic(string? folder)
-    {
-        if (string.IsNullOrWhiteSpace(folder))
-        {
-            return null;
-        }
-
-        string leaf = Path.GetFileName(folder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
-        if (leaf.Equals("Installer", StringComparison.OrdinalIgnoreCase) ||
-            leaf.Equals("Portable", StringComparison.OrdinalIgnoreCase) ||
-            leaf.Equals("Package", StringComparison.OrdinalIgnoreCase))
-        {
-            return Path.GetDirectoryName(folder);
-        }
-
-        return null;
+        // Only map a missing path's parent when the canonical parent itself is missing.
+        return match ?? (Directory.Exists(Path.GetDirectoryName(resolved)) ? null : parentMatch);
     }
 
     public string? TryResolveEnvironmentPath(string? templatePath)

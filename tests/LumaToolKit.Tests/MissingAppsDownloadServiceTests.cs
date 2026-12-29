@@ -304,6 +304,43 @@ public sealed class MissingAppsDownloadServiceTests : IDisposable
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ZipMissingOrAmbiguousPrimaryDoesNotPublishPayload(bool duplicatePrimary)
+    {
+        byte[] fixture;
+        using (var buffer = new MemoryStream())
+        {
+            using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
+            {
+                using (var helper = zip.CreateEntry("helper.exe").Open()) helper.Write("HELPER"u8);
+                if (duplicatePrimary)
+                {
+                    using (var one = zip.CreateEntry("x/target.exe").Open()) one.Write("ONE"u8);
+                    using (var two = zip.CreateEntry("y/target.exe").Open()) two.Write("TWO"u8);
+                }
+            }
+            fixture = buffer.ToArray();
+        }
+        var app = MakeApp("ambiguous", "Ambiguous", "Programs/Diagnostics/Ambiguous/Installer/target.exe");
+        var source = new SourceEntry { Id = app.Id, DirectDownloadUrl = "https://example.com/archive.zip" };
+        using var downloader = new DownloadService(_paths, _logger, new HttpClient(new StubHttpHandler(_ =>
+            new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(fixture) })));
+        using var online = new FakeOnlineSearchService((_, _) =>
+            new OnlineResolveResult(false, app.Id, app.Name, false, "", source.OfficialWebsite, [], [], ""));
+        var service = new MissingAppsDownloadService(_paths, new AppAvailabilityService(_paths), online,
+            downloader, new StubTrustedVerifier(), _logger);
+        var result = await service.DownloadSingleMissingAsync(app, source);
+        Assert.Equal(BatchDownloadItemStatus.Downloaded, result.Status);
+        Assert.Equal(0, result.ExtractedFilesCount);
+        Assert.EndsWith(".zip", result.ResolvedExecutablePath);
+        Assert.True(File.Exists(result.SavedFilePath));
+        string directory = Path.GetDirectoryName(result.SavedFilePath!)!;
+        Assert.Empty(Directory.GetFiles(directory, "*.exe", SearchOption.AllDirectories));
+        Assert.Null(result.ExpectedSha256);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task InstallQueue_SeparatesArchiveAndExecutableDigests(bool extract)

@@ -49,8 +49,20 @@
         </Border>
 
         <!-- Checklist -->
-        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="24,14,24,18">
-            <ItemsControl ItemsSource="{Binding InstallableApps}">
+        <ItemsControl Grid.Row="1" Margin="24,14,24,18" ItemsSource="{Binding InstallableApps}"
+                      VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                      VirtualizingPanel.ScrollUnit="Pixel" ScrollViewer.CanContentScroll="True">
+            <ItemsControl.Template>
+                <ControlTemplate TargetType="ItemsControl">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                  CanContentScroll="True" Focusable="False">
+                        <ItemsPresenter />
+                    </ScrollViewer>
+                </ControlTemplate>
+            </ItemsControl.Template>
+            <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
                         <Border Margin="0,0,0,8" Padding="14,10" CornerRadius="10"
@@ -111,8 +123,7 @@
                         </Border>
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>
-            </ItemsControl>
-        </ScrollViewer>
+        </ItemsControl>
 
         <!-- Bottom Action Bar -->
         <Border Grid.Row="2" Padding="24,13" Background="{DynamicResource BrushBgShell}" BorderBrush="{DynamicResource BrushBorderSubtle}" BorderThickness="0,1,0,0">

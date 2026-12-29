@@ -131,7 +131,7 @@ public partial class App : Application
                     "\n\nПодтверждение действует ТОЛЬКО для этого конкретного файла (и его текущего SHA-256) в рамках текущей сессии и НЕ разрешает запуск других неподписанных файлов.",
                     "Разрешить запуск этого файла",
                     "Отменить (пропустить)",
-                    isDanger: false)).Task,
+                    isDanger: true)).Task,
             approvalStore: unsignedApprovals);
         var vcRuntimesService = new VcRuntimesService(pathService, processRunner, installQueueService, _logger);
         var driverCatalogService = new ScriptCatalogService(pathService);

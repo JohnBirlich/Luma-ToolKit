@@ -52,7 +52,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private CancellationTokenSource? _iconLoadCts;
     private CancellationTokenSource? _downloadCts;
     private bool _suppressSelectionPersist;
-    private bool _wasDriveAvailable = true;
     private bool _disposed;
 
     // Navigation & Profile state
@@ -133,6 +132,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private int _scriptFilesCount;
     private bool _isRefreshing;
     private readonly HashSet<string> _activeLaunchKeys = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, string> _knownPortableCopies = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, CancellationTokenSource> _activePortableCopies = new(StringComparer.OrdinalIgnoreCase);
 
     // Counts for active profile
     private int _profileTotalCount;
@@ -238,7 +239,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             ManageProfileFilter = string.IsNullOrWhiteSpace(key) ? "All" : key;
             ApplyManageFilter();
         });
-        ManageProfilesCommand = new RelayCommand(ManageProfiles);
+        ManageProfilesCommand = new RelayCommand(ManageProfiles, CanStartStorageOperation);
 
         // Search, sort, view
         ClearSearchCommand = new RelayCommand(() => SearchQuery = string.Empty, () => HasSearchQuery);
@@ -246,24 +247,24 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         SetViewModeCommand = new RelayCommand<string>(SetViewMode);
 
         // App CRUD & launch commands
-        LaunchAppCommand = new AsyncRelayCommand<AppCardViewModel>(card => LaunchCardAsync(card, forceAdmin: false));
-        LaunchAppAsAdminCommand = new AsyncRelayCommand<AppCardViewModel>(card => LaunchCardAsync(card, forceAdmin: true));
-        LaunchPackageExecutableCommand = new RelayCommand<AppCardViewModel>(LaunchSelectedPackageExecutable);
-        SetPackageMainExecutableCommand = new RelayCommand<AppCardViewModel>(SetSelectedPackageMainExecutable);
-        OpenAppFolderCommand = new RelayCommand<AppCardViewModel>(OpenAppFolder);
+        LaunchAppCommand = new AsyncRelayCommand<AppCardViewModel>(card => LaunchCardAsync(card, forceAdmin: false), CanUseCard);
+        LaunchAppAsAdminCommand = new AsyncRelayCommand<AppCardViewModel>(card => LaunchCardAsync(card, forceAdmin: true), CanUseCard);
+        LaunchPackageExecutableCommand = new RelayCommand<AppCardViewModel>(LaunchSelectedPackageExecutable, CanUseCard);
+        SetPackageMainExecutableCommand = new RelayCommand<AppCardViewModel>(SetSelectedPackageMainExecutable, c => CanUseCard(c) && c is { IsFolderDerived: false });
+        OpenAppFolderCommand = new RelayCommand<AppCardViewModel>(OpenAppFolder, CanUseCard);
         CopyRelativePathCommand = new RelayCommand<AppCardViewModel>(CopyRelativePath);
-        AddAppCommand = new RelayCommand(AddApplication);
-        EditAppCommand = new RelayCommand<AppCardViewModel>(EditApplication);
-        DeleteAppCommand = new RelayCommand<AppCardViewModel>(DeleteApplication);
-        ScanProgramsCommand = new RelayCommand(ScanForPrograms);
-        VerifyAppFileCommand = new AsyncRelayCommand<AppCardViewModel>(VerifyAppCardAsync);
+        AddAppCommand = new RelayCommand(AddApplication, CanStartStorageOperation);
+        EditAppCommand = new RelayCommand<AppCardViewModel>(EditApplication, c => c is not null && CanStartStorageOperation());
+        DeleteAppCommand = new RelayCommand<AppCardViewModel>(DeleteApplication, c => c is { IsFolderDerived: false } && CanStartStorageOperation());
+        ScanProgramsCommand = new RelayCommand(ScanForPrograms, CanStartStorageOperation);
+        VerifyAppFileCommand = new AsyncRelayCommand<AppCardViewModel>(VerifyAppCardAsync, CanUseCard);
         BackupConfigCommand = new RelayCommand(CreateManualBackup);
-        QueueSingleAppCommand = new RelayCommand<AppCardViewModel>(AddSingleCardToQueue);
+        QueueSingleAppCommand = new RelayCommand<AppCardViewModel>(AddSingleCardToQueue, CanUseCard);
 
         // Browsers & Search Engines
         SelectAllBrowsersCommand = new RelayCommand(() => SetAllBrowsersSelected(true));
         ClearBrowsersSelectionCommand = new RelayCommand(() => SetAllBrowsersSelected(false));
-        QueueSelectedBrowsersCommand = new RelayCommand(AddSelectedBrowsersToQueue, () => SelectedBrowsersCount > 0);
+        QueueSelectedBrowsersCommand = new RelayCommand(AddSelectedBrowsersToQueue, () => SelectedBrowsersCount > 0 && !IsRefreshing && !IsStorageSwitching && !_catalogReloadPending);
         OpenSearchEngineCommand = new RelayCommand<SearchEngineEntry>(OpenSearchEngine);
 
         // Install Center & Queue
@@ -271,8 +272,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         SelectAvailableForInstallCommand = new RelayCommand(SelectAvailableAppsForInstall);
         SelectAllForInstallCommand = new RelayCommand(() => SetAllInstallSelection(true));
         ClearInstallSelectionCommand = new RelayCommand(() => SetAllInstallSelection(false));
-        BuildQueueFromSelectionCommand = new RelayCommand(BuildQueueFromSelection);
-        StartQueueCommand = new AsyncRelayCommand(StartQueueWithConfirmationAsync, () => QueueItems.Count > 0 && !IsQueueRunning);
+        BuildQueueFromSelectionCommand = new RelayCommand(BuildQueueFromSelection, () => !IsRefreshing && !IsStorageSwitching && !_catalogReloadPending);
+        StartQueueCommand = new AsyncRelayCommand(StartQueueWithConfirmationAsync, () => QueueItems.Count > 0 && IsDriveAvailable && CanStartStorageOperation());
         StopQueueCommand = new RelayCommand(RequestStopQueue, () => IsQueueRunning && !IsQueueStopRequested);
         RemoveQueueItemCommand = new RelayCommand<InstallQueueItemViewModel>(RemoveQueueItem, item => item is not null && !IsQueueRunning);
         MoveQueueItemUpCommand = new RelayCommand<InstallQueueItemViewModel>(MoveQueueItemUp, item => item is not null && !IsQueueRunning);
@@ -287,18 +288,18 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         ClearHistoryCommand = new RelayCommand(ClearHistory);
 
         // Sources
-        AddSourceCommand = new RelayCommand(AddSource);
-        EditSourceCommand = new RelayCommand<SourceItemViewModel>(EditSource);
-        DeleteSourceCommand = new RelayCommand<SourceItemViewModel>(DeleteSource);
+        AddSourceCommand = new RelayCommand(AddSource, CanStartStorageOperation);
+        EditSourceCommand = new RelayCommand<SourceItemViewModel>(EditSource, c => c is not null && CanStartStorageOperation());
+        DeleteSourceCommand = new RelayCommand<SourceItemViewModel>(DeleteSource, c => c is not null && CanStartStorageOperation());
         OpenSourceWebsiteCommand = new RelayCommand<SourceItemViewModel>(OpenSourceWebsite);
         OpenAlternativeSourceCommand = new RelayCommand<SourceItemViewModel>(OpenAlternativeSource);
-        DownloadFromSourceCommand = new AsyncRelayCommand<SourceItemViewModel>(DownloadFromSourceAsync);
+        DownloadFromSourceCommand = new AsyncRelayCommand<SourceItemViewModel>(DownloadFromSourceAsync, item => item is not null && IsDriveAvailable && CanStartStorageOperation());
         CancelDownloadCommand = new RelayCommand(() => _downloadCts?.Cancel(), () => _downloadCts is not null);
-        VerifySourceLocalFileCommand = new AsyncRelayCommand<SourceItemViewModel>(VerifySourceLocalFileAsync);
+        VerifySourceLocalFileCommand = new AsyncRelayCommand<SourceItemViewModel>(VerifySourceLocalFileAsync, item => item is not null && IsDriveAvailable && !IsRefreshing);
 
         // Visual C++ Runtimes
         RefreshVcRuntimesCommand = new RelayCommand(RefreshVcRuntimes);
-        RunVcRuntimesCommand = new AsyncRelayCommand(RunVcRuntimesWithConfirmationAsync, () => !VcIsRunning && VcIsReady);
+        RunVcRuntimesCommand = new AsyncRelayCommand(RunVcRuntimesWithConfirmationAsync, () => IsDriveAvailable && CanStartStorageOperation() && VcIsReady);
         OpenVcRuntimesFolderCommand = new RelayCommand(() => OpenFolderOrCreate(_paths.VcRuntimesDirectory, "Visual C++ Runtimes"));
         OpenVcLastLogCommand = new RelayCommand(OpenVcLastLog, () => !string.IsNullOrEmpty(VcLastSavedLogPath) && File.Exists(VcLastSavedLogPath));
 
@@ -326,13 +327,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         HideTweakerDangerZoneCommand = new RelayCommand(() => IsTweakerDangerZoneVisible = false);
 
         // System / Utilities / Dialogs
-        RefreshCommand = new RelayCommand(() => RefreshAll(showToast: true, reloadIcons: true));
-        OpenSettingsCommand = new RelayCommand(OpenSettings);
+        RefreshCommand = new AsyncRelayCommand(() => RefreshAllAsync(showToast: true, reloadIcons: true), CanReloadOrSwitchStorage);
+        OpenSettingsCommand = new RelayCommand(OpenSettings, CanReloadOrSwitchStorage);
         OpenLogsCommand = new RelayCommand(OpenLogs);
-        OpenUsbInfoCommand = new RelayCommand(OpenUsbInfo);
+        OpenUsbInfoCommand = new RelayCommand(OpenUsbInfo, CanReloadOrSwitchStorage);
         OpenProgramsFolderCommand = new RelayCommand(() => OpenFolderOrCreate(_paths.ProgramsDirectory, "Programs"));
         OpenLauncherFolderCommand = new RelayCommand(() => OpenFolderOrCreate(_paths.BaseDirectory, "PortableLauncher"));
-        EnsureUsbFoldersCommand = new RelayCommand(EnsureUsbFolders);
+        EnsureUsbFoldersCommand = new RelayCommand(EnsureUsbFolders, CanStartStorageOperation);
         MinimizeToTrayCommand = new RelayCommand(() => RequestMinimizeToTray?.Invoke(this, EventArgs.Empty));
         DismissWarningCommand = new RelayCommand(() => WarningBanner = string.Empty);
         DismissToastCommand = new RelayCommand(() =>
@@ -486,7 +487,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             if (SetProperty(ref _searchQuery, value))
             {
                 OnPropertyChanged(nameof(HasSearchQuery));
-                ApplyCatalogFilter();
+                ScheduleSearchFilter();
                 if (ActiveSection == AppSection.Overview && !string.IsNullOrWhiteSpace(value))
                 {
                     ActiveSection = AppSection.Catalog;
@@ -1011,7 +1012,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public bool IsRefreshing
     {
         get => _isRefreshing;
-        private set => SetProperty(ref _isRefreshing, value);
+        private set
+        {
+            if (SetProperty(ref _isRefreshing, value)) RelayCommand.RaiseCanExecuteChanged();
+        }
     }
 
     // USB Drive properties
@@ -1244,99 +1248,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public ICommand DismissWarningCommand { get; }
     public ICommand DismissToastCommand { get; }
 
-    /// <summary>
-    /// Initial load executed right after MainWindow loads.
-    /// </summary>
-    public void Initialize()
+    private void RefreshDriveStatusFromInfo(DriveStatusInfo info)
     {
-        _ = _logger.CleanupOldLogs(_settings.LogRetentionDays);
-        RefreshAll(showToast: false, reloadIcons: true);
-
-        if (UsbStructureAutomationPolicy.ShouldAuditDrivesAtStartup(_settings))
-        {
-            RunMultiDriveProgramsAudit(
-                autoCreate: UsbStructureAutomationPolicy.ShouldCreateMissingFoldersDuringAudit(_settings),
-                showToast: false);
-        }
-    }
-
-    public void RefreshAll(bool showToast, bool reloadIcons)
-    {
-        if (IsRefreshing) return;
-        IsRefreshing = true;
-
-        try
-        {
-            _profilesConfig = _profilesService.Load();
-
-            ConfigLoadResult loadResult = _configService.Load();
-            _appsConfig = loadResult.Config;
-            string? sourcesWarn;
-            _sourcesConfig = _sourcesService.Load(out sourcesWarn);
-
-            var warnings = new List<string>();
-            if (!string.IsNullOrWhiteSpace(loadResult.WarningMessage))
-            {
-                warnings.Add(loadResult.WarningMessage);
-            }
-
-            if (!string.IsNullOrWhiteSpace(sourcesWarn))
-            {
-                warnings.Add(sourcesWarn);
-            }
-
-            WarningBanner = warnings.Count > 0 ? string.Join(" ", warnings) : string.Empty;
-
-            if (reloadIcons)
-            {
-                _iconExtractor.ClearCache();
-            }
-
-            _allCards.Clear();
-            foreach (AppEntry entry in loadResult.Config.Applications)
-            {
-                _allCards.Add(CreateCard(entry));
-            }
-            RefreshFolderCatalogEntries();
-
-            Sources.Clear();
-            foreach (SourceEntry source in _sourcesConfig.Sources)
-            {
-                Sources.Add(new SourceItemViewModel(source, _settings.AllowAlternativeSources));
-            }
-
-            ApplyActiveProfileState();
-            SyncSourcesLinkedCards();
-            ApplySourcesFilter();
-            ApplyManageFilter();
-            RefreshHistory();
-            RefreshVcRuntimes();
-            RefreshScripts();
-            RefreshTweaker();
-            RefreshDriveStatus(checkAvailabilityOnReconnect: false);
-            OnPropertyChanged(nameof(TotalCatalogCount));
-
-            StartAsyncIconLoading();
-
-            if (showToast)
-            {
-                ShowToast($"Обновлено: {ProfileAvailableCount} из {ProfileTotalCount} доступно ({ActiveProfileShortLabel}).", "#10B981");
-            }
-        }
-        finally
-        {
-            IsRefreshing = false;
-        }
-    }
-
-    public void RefreshDriveStatus(bool checkAvailabilityOnReconnect) =>
-        RefreshDriveStatusFromInfo(_driveMonitor.GetStatus(includeDetails: false), checkAvailabilityOnReconnect);
-
-    private void RefreshDriveStatusFromInfo(DriveStatusInfo info, bool checkAvailabilityOnReconnect = false)
-    {
-        bool reconnected = !_wasDriveAvailable && info.IsAvailable;
-        _wasDriveAvailable = info.IsAvailable;
-
         IsDriveAvailable = info.IsAvailable;
         DriveFileSystem = info.FileSystem;
         DriveVolumeLabel = info.VolumeLabel;
@@ -1346,7 +1259,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         IsVentoyDetected = info.IsVentoyDetected;
         VentoyStatusText = info.VentoyStatusText;
         IsoCount = info.IsoImages.Count;
-        ScriptFilesCount = info.ScriptFilesCount;
+        // Periodic drive status does not enumerate the Scripts tree.
+        if (!info.IsAvailable) ScriptFilesCount = 0;
 
         if (info.IsAvailable)
         {
@@ -1375,14 +1289,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             TrayTooltipUpdated?.Invoke(this, $"Luma-ToolKit {AppVersion} — накопитель недоступен");
         }
 
-        if (checkAvailabilityOnReconnect && reconnected)
-        {
-            _logger.Info("USB", $"Накопитель {info.DriveRoot} снова доступен — обновление статусов.");
-            ReinspectAllCards(reloadIcons: true);
-            RefreshVcRuntimes();
-            RefreshScripts();
-            ShowToast("Накопитель снова доступен — статусы программ обновлены.", "#10B981");
-        }
     }
 
     public void SaveWindowBounds(double width, double height, double left, double top, bool maximized)
@@ -1405,12 +1311,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (Enum.TryParse<AppSection>(key.Trim(), ignoreCase: true, out var section))
         {
             ActiveSection = section;
+            if (IsRefreshing) return;
             if (section == AppSection.InstallHistory) RefreshHistory();
             else if (section == AppSection.VcRuntimes) RefreshVcRuntimes();
             else if (section == AppSection.Scripts) RefreshScripts();
             else if (section == AppSection.Tweaker) RefreshTweaker();
             else if (section == AppSection.Sources) { SyncSourcesLinkedCards(); ApplySourcesFilter(); }
             else if (section == AppSection.ManageApps) ApplyManageFilter();
+            StartAsyncIconLoading();
         }
     }
 
@@ -1436,8 +1344,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void ManageProfiles()
     {
+        if (!CanStartStorageOperation()) return;
         ProfilesConfig? updated = _dialogs.ShowProfileManager(_profilesConfig);
-        if (updated is null) return;
+        if (updated is null || !CanStartStorageOperation()) return;
 
         try
         {
@@ -1689,7 +1598,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         foreach (var b in _allCards.Where(c => c.IsBrowser))
         {
             string? exe = b.InstalledExecutablePath ?? b.PortableExecutablePath;
-            if (!string.IsNullOrWhiteSpace(exe) && File.Exists(exe))
+            if (!string.IsNullOrWhiteSpace(exe))
             {
                 string tag = b.IsSystemApp ? "Windows" : (b.IsInstalledOnWindows ? "установлен" : "Portable");
                 BrowserLaunchTargets.Add(new BrowserLaunchTarget(
@@ -1753,6 +1662,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             : query.OrderByDescending(c => c.Name, StringComparer.CurrentCultureIgnoreCase);
 
         var filtered = query.ToList();
+        if (FilteredApps.SequenceEqual(filtered) && FilteredCategoryGroups.All(group =>
+                group.Apps.All(card => string.Equals(card.CategoryKey, group.Key, StringComparison.OrdinalIgnoreCase))))
+        {
+            OnPropertyChanged(nameof(IsCatalogEmpty));
+            OnPropertyChanged(nameof(ActiveSectionSubtitle));
+            return;
+        }
 
         FilteredApps.Clear();
         foreach (var item in filtered)
@@ -1762,10 +1678,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         // Build grouped sections (all visible at once).
         FilteredCategoryGroups.Clear();
+        var byCategory = filtered.GroupBy(c => c.CategoryKey, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
         foreach (var def in CategoryCatalog.AssignableCategories)
         {
-            var items = filtered.Where(c => string.Equals(c.CategoryKey, def.Key, StringComparison.OrdinalIgnoreCase)).ToList();
-            if (items.Count == 0) continue;
+            if (!byCategory.TryGetValue(def.Key, out var items)) continue;
 
             var group = new CatalogCategoryGroup(def.Key, def.DisplayName, def.IconKey, def.AccentHex);
             foreach (var item in items)
@@ -1903,7 +1820,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private async Task LaunchCardAsync(AppCardViewModel? card, bool forceAdmin)
     {
-        if (card is null) return;
+        if (!CanUseCard(card)) return;
+        ArgumentNullException.ThrowIfNull(card);
+        if (!card.IsSystemApp && !MediaStillMatches()) return;
 
         if (VcRuntimesService.IsDedicatedRuntime(card.Entry))
         {
@@ -1936,33 +1855,83 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         try
         {
+            long mediaGeneration = _catalogGeneration;
             string? resolvedLocalExecutable = ResolveLocalExecutable(card.Entry, targetExe);
+            if (!string.IsNullOrWhiteSpace(targetExe) && string.IsNullOrWhiteSpace(resolvedLocalExecutable))
+            {
+                ShowToast("Выбранный исполняемый файл недоступен. Обновите каталог.", "#F59E0B");
+                return;
+            }
             string? workingDirectoryOverride = null;
             bool deployPortable = card.ProgramType == ProgramType.Portable && targetExe is null && !useInstalledBrowser;
             if (deployPortable && !string.IsNullOrWhiteSpace(resolvedLocalExecutable) && File.Exists(resolvedLocalExecutable))
             {
-                string sourceDirectory = FindPortableSourceDirectory(resolvedLocalExecutable);
-                string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
-                if (string.IsNullOrWhiteSpace(desktop))
-                {
-                    desktop = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Desktop");
-                }
+                string copyKey = $"{mediaGeneration}|{card.Id}|{resolvedLocalExecutable}";
+                string? previousCopy = _knownPortableCopies.TryGetValue(copyKey, out string? known) && File.Exists(known)
+                    ? known : null;
+                PortableLaunchChoice choice = _dialogs.ChoosePortableLaunch(card.Name, resolvedLocalExecutable, previousCopy);
+                if (choice == PortableLaunchChoice.Cancel || mediaGeneration != _catalogGeneration || !CanUseCard(card)) return;
 
-                ShowToast(LocalizationService.Translate("Копирование Portable-папки на рабочий стол..."), "#22D3EE");
-                PortableDeploymentResult deployment = await Task.Run(() =>
-                    PortableDeploymentService.DeployExecutable(sourceDirectory, resolvedLocalExecutable, desktop, card.Entry.Name));
-                if (!deployment.IsSuccess || string.IsNullOrWhiteSpace(deployment.DeployedExecutablePath))
+                if (choice == PortableLaunchChoice.PreviousDesktopCopy)
                 {
-                    _dialogs.ShowMessage(
-                        "Не удалось подготовить Portable-копию",
-                        $"Не удалось скопировать Portable-папку: {deployment.Message}",
-                        $"Программа: {card.Entry.Name}\nИсходный файл: {resolvedLocalExecutable}",
-                        DialogTone.Error);
-                    return;
+                    if (previousCopy is null || !File.Exists(previousCopy)) return;
+                    targetExe = previousCopy;
+                    workingDirectoryOverride = Path.GetDirectoryName(previousCopy);
                 }
+                else if (choice == PortableLaunchChoice.NewDesktopCopy)
+                {
+                    string sourceDirectory = FindPortableSourceDirectory(resolvedLocalExecutable);
+                    string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+                    if (string.IsNullOrWhiteSpace(desktop))
+                        desktop = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Desktop");
 
-                targetExe = deployment.DeployedExecutablePath;
-                workingDirectoryOverride = Path.GetDirectoryName(deployment.DeployedExecutablePath);
+                    ShowToast(LocalizationService.Translate("Копирование Portable-папки на рабочий стол..."), "#22D3EE");
+                    Stopwatch progressClock = Stopwatch.StartNew();
+                    bool copying = true;
+                    var progress = new Progress<PortableDeploymentProgress>(p =>
+                    {
+                        if (!copying || _disposed || mediaGeneration != _catalogGeneration ||
+                            (progressClock.ElapsedMilliseconds < 250 && p.CopiedFiles != p.TotalFiles)) return;
+                        progressClock.Restart();
+                        ShowToast($"Копирование Portable: {ByteSizeFormatter.Format(p.CopiedBytes)} / {ByteSizeFormatter.Format(p.TotalBytes)} ({p.CopiedFiles}/{p.TotalFiles})", "#22D3EE");
+                    });
+                    using var copyCts = new CancellationTokenSource();
+                    _activePortableCopies.Add(launchKey, copyCts);
+                    PortableDeploymentResult deployment;
+                    try
+                    {
+                        deployment = await Task.Run(() =>
+                            PortableDeploymentService.DeployExecutable(sourceDirectory, resolvedLocalExecutable, desktop, card.Entry.Name, progress, copyCts.Token));
+                    }
+                    finally
+                    {
+                        copying = false;
+                        _activePortableCopies.Remove(launchKey);
+                    }
+                    if (!deployment.IsSuccess || string.IsNullOrWhiteSpace(deployment.DeployedExecutablePath))
+                    {
+                        _dialogs.ShowMessage(
+                            "Не удалось подготовить Portable-копию",
+                            $"Не удалось скопировать Portable-папку: {deployment.Message}",
+                            $"Программа: {card.Entry.Name}\nИсходный файл: {resolvedLocalExecutable}",
+                            DialogTone.Error);
+                        return;
+                    }
+                    targetExe = deployment.DeployedExecutablePath;
+                    _knownPortableCopies[copyKey] = deployment.DeployedExecutablePath;
+                    workingDirectoryOverride = Path.GetDirectoryName(deployment.DeployedExecutablePath);
+                }
+                else if (choice == PortableLaunchChoice.Usb)
+                {
+                    targetExe = resolvedLocalExecutable;
+                    workingDirectoryOverride = Path.GetDirectoryName(resolvedLocalExecutable);
+                }
+            }
+
+            if (mediaGeneration != _catalogGeneration || !CanUseCard(card) || (!card.IsSystemApp && !MediaStillMatches()))
+            {
+                ShowToast("Накопитель изменился во время подготовки. Повторите запуск.", "#F59E0B");
+                return;
             }
 
             LaunchResult result = _launcher.Launch(
@@ -2034,7 +2003,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void LaunchSelectedPackageExecutable(AppCardViewModel? card)
     {
-        if (card is null) return;
+        if (!CanUseCard(card)) return;
+        ArgumentNullException.ThrowIfNull(card);
+        if (!card.IsSystemApp && !MediaStillMatches()) return;
         if (VcRuntimesService.IsDedicatedRuntime(card.Entry))
         {
             ActiveSection = AppSection.VcRuntimes;
@@ -2091,9 +2062,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             {
                 return resolvedOverride;
             }
+            // An explicit choice must never resolve to a different executable after removal.
+            return null;
         }
 
-        var inspected = _availability.Inspect(entry);
+        var inspected = _availability.Inspect(entry, includeFileVersion: false);
         return !string.IsNullOrWhiteSpace(inspected.ResolvedPrimaryExecutable) && File.Exists(inspected.ResolvedPrimaryExecutable)
             ? inspected.ResolvedPrimaryExecutable
             : null;
@@ -2101,7 +2074,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void SetSelectedPackageMainExecutable(AppCardViewModel? card)
     {
-        if (card is null || string.IsNullOrWhiteSpace(card.SelectedPackageExecutable)) return;
+        if (card is null || !CanUseCard(card) || card.IsFolderDerived || string.IsNullOrWhiteSpace(card.SelectedPackageExecutable)) return;
+        string original = card.Entry.MainExecutable;
         card.Entry.MainExecutable = card.SelectedPackageExecutable;
         card.RefreshAvailability(_availability);
         if (SaveAppsConfig(out string? err))
@@ -2110,13 +2084,18 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
         else
         {
+            card.Entry.MainExecutable = original;
+            card.RefreshAvailability(_availability);
             _dialogs.ShowMessage("Ошибка сохранения", $"Не удалось обновить apps.json: {err}", null, DialogTone.Error);
         }
     }
 
     private void OpenAppFolder(AppCardViewModel? card)
     {
-        if (card is null) return;
+        if (!CanUseCard(card)) return;
+        ArgumentNullException.ThrowIfNull(card);
+        if (!card.IsSystemApp && !MediaStillMatches()) return;
+        card.RefreshAvailability(_availability);
         string? selectFile = card.ResolvedPath is not null && File.Exists(card.ResolvedPath) ? card.ResolvedPath : null;
         string? folder = selectFile is not null
             ? Path.GetDirectoryName(selectFile)
@@ -2176,18 +2155,19 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void AddApplication()
     {
+        if (!CanStartStorageOperation()) return;
         string? defaultCat = string.Equals(SelectedCategoryKey, "All", StringComparison.OrdinalIgnoreCase)
             ? null
             : SelectedCategoryKey;
 
         AppEntry? created = _dialogs.ShowAppEditor(null, defaultCat, ActiveProfileKey);
-        if (created is null) return;
+        if (created is null || !CanStartStorageOperation()) return;
 
         var usedIds = new HashSet<string>(_allCards.Select(c => c.Id), StringComparer.OrdinalIgnoreCase);
         created.Id = IdGenerator.EnsureUnique(created.Id, created.Name, usedIds);
         if (string.IsNullOrWhiteSpace(created.SourceId)) created.SourceId = created.Id;
 
-        _programsStructure.EnsureAppFolder(created, out _, out _);
+        if (!TryEnsureAppFolder(created, out var createdFolders)) return;
 
         var card = CreateCard(created);
         _allCards.Add(card);
@@ -2198,24 +2178,32 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             RebuildProfileViews();
             ApplyManageFilter();
             SyncSourcesLinkedCards();
-            _ = card.LoadIconAsync(_iconExtractor, CancellationToken.None);
+            StartAsyncIconLoading();
             ShowToast($"Добавлено: {created.Name}", "#10B981");
         }
         else
         {
             _allCards.Remove(card);
+            RollBackEmptyFolders(createdFolders);
             _dialogs.ShowMessage("Ошибка сохранения", $"Не удалось сохранить apps.json: {err}", null, DialogTone.Error);
         }
     }
 
     private void EditApplication(AppCardViewModel? card)
     {
-        if (card is null) return;
+        if (!CanStartStorageOperation() || card is null || !_allCards.Contains(card)) return;
         AppEntry snapshot = card.Entry.Clone();
         AppEntry? updated = _dialogs.ShowAppEditor(snapshot);
-        if (updated is null) return;
+        if (updated is null || !CanStartStorageOperation()) return;
 
-        _programsStructure.EnsureAppFolder(updated, out _, out _);
+        if (card.IsFolderDerived)
+        {
+            var usedIds = _allCards.Select(c => c.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            updated.Id = IdGenerator.EnsureUnique(IdGenerator.Slugify(updated.Name), updated.Name, usedIds);
+            if (string.IsNullOrWhiteSpace(updated.SourceId) || updated.SourceId.StartsWith("folder-", StringComparison.OrdinalIgnoreCase))
+                updated.SourceId = updated.Id;
+        }
+        if (!TryEnsureAppFolder(updated, out var createdFolders)) return;
         card.ApplyUpdatedEntry(updated, _paths, _availability);
 
         if (SaveAppsConfig(out string? err))
@@ -2224,19 +2212,20 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             RebuildProfileViews();
             ApplyManageFilter();
             SyncSourcesLinkedCards();
-            _ = card.LoadIconAsync(_iconExtractor, CancellationToken.None);
+            StartAsyncIconLoading();
             ShowToast($"Сохранено: {updated.Name}", "#10B981");
         }
         else
         {
             card.ApplyUpdatedEntry(snapshot, _paths, _availability);
+            RollBackEmptyFolders(createdFolders);
             _dialogs.ShowMessage("Ошибка сохранения", $"Не удалось сохранить apps.json: {err}", null, DialogTone.Error);
         }
     }
 
     private void DeleteApplication(AppCardViewModel? card)
     {
-        if (card is null) return;
+        if (!CanStartStorageOperation() || card is null || !_allCards.Contains(card) || card.IsFolderDerived) return;
         if (_settings.ConfirmBeforeDelete)
         {
             bool confirmed = _dialogs.ShowConfirm(
@@ -2250,6 +2239,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             if (!confirmed) return;
         }
 
+        if (!CanStartStorageOperation()) return;
         int idx = _allCards.IndexOf(card);
         if (idx < 0) return;
 
@@ -2271,9 +2261,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void ScanForPrograms()
     {
+        if (!CanStartStorageOperation()) return;
         var existing = _allCards.Select(c => c.Entry).ToArray();
         IReadOnlyList<AppEntry>? selected = _dialogs.ShowScanPrograms(existing);
-        if (selected is null || selected.Count == 0) return;
+        if (selected is null || selected.Count == 0 || !CanStartStorageOperation()) return;
 
         var usedIds = new HashSet<string>(_allCards.Select(c => c.Id), StringComparer.OrdinalIgnoreCase);
         var addedCards = new List<AppCardViewModel>();
@@ -2304,22 +2295,32 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private async Task VerifyAppCardAsync(AppCardViewModel? card)
     {
-        if (card is null) return;
-        string? file = card.InstallerExecutablePath ?? card.ResolvedPath;
-        if (string.IsNullOrWhiteSpace(file) || !File.Exists(file))
-        {
-            _dialogs.ShowMessage("Файл не найден", $"Для «{card.Name}» нет локального файла на USB для проверки.", card.RelativePath, DialogTone.Warning);
-            return;
-        }
-
+        if (!CanUseCard(card)) return;
+        ArgumentNullException.ThrowIfNull(card);
+        if (!card.IsSystemApp && !MediaStillMatches()) return;
+        long mediaGeneration = _catalogGeneration;
         card.IsVerifying = true;
         try
         {
+            AppEntry entry = card.Entry.Clone();
+            AppAvailabilitySnapshot current = await Task.Run(() => _availability.Inspect(entry, includeFileVersion: false));
+            if (mediaGeneration != _catalogGeneration || !CanUseCard(card)) return;
+            string? file = current.InstallerExecutablePath ?? current.ResolvedPrimaryExecutable;
+            if (string.IsNullOrWhiteSpace(file) || !File.Exists(file))
+            {
+                _dialogs.ShowMessage("Файл не найден", $"Для «{card.Name}» нет локального файла на USB для проверки.", card.RelativePath, DialogTone.Warning);
+                return;
+            }
             SourceEntry? src = _sourcesService.FindById(_sourcesConfig, card.Entry.EffectiveSourceId);
             string? expectedHash = !string.IsNullOrWhiteSpace(card.Entry.Sha256) ? card.Entry.Sha256 : src?.Sha256;
             string? expectedPub = src?.Publisher;
 
             FileVerificationResult res = await _verification.VerifyFileAsync(file, expectedHash, expectedPub);
+            if (mediaGeneration != _catalogGeneration || !CanUseCard(card) || (!card.IsSystemApp && !MediaStillMatches()))
+            {
+                ShowToast("Накопитель изменился во время проверки. Повторите проверку.", "#F59E0B");
+                return;
+            }
             card.VerificationSummary = res.Summary;
             _logger.Info("Verify", $"Проверка «{card.Name}» ({Path.GetFileName(file)}): {res.Summary} | SHA-256: {res.ActualSha256}");
 
@@ -2421,6 +2422,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void AddSelectedBrowsersToQueue()
     {
+        if (IsRefreshing || IsStorageSwitching || _catalogReloadPending) return;
         var chosen = SelectableBrowsers.Where(b => b.IsBrowserSelected).ToList();
         if (chosen.Count == 0)
         {
@@ -2445,6 +2447,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         if (engine is null) return;
         string? exe = SelectedSearchBrowser is { IsSystemDefault: false } ? SelectedSearchBrowser.ExecutablePath : null;
+        if (!string.IsNullOrEmpty(exe) && !MediaStillMatches()) return;
         if (_launcher.OpenUrl(engine.Url, exe, out string? error))
         {
             string browserName = SelectedSearchBrowser?.DisplayName ?? "браузере по умолчанию";
@@ -2506,7 +2509,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void AddSingleCardToQueue(AppCardViewModel? card)
     {
-        if (card is null) return;
+        if (card is null || !CanUseCard(card)) return;
         if (card.IsSystemApp)
         {
             ShowToast($"«{card.Name}» — системное приложение Windows, установка не требуется.", "#64748B");
@@ -2522,6 +2525,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void BuildQueueFromSelection()
     {
+        if (IsRefreshing || IsStorageSwitching || _catalogReloadPending) return;
         int added = 0;
 
         foreach (var card in InstallableApps.Where(a => a.IsInstallSelected))
@@ -2582,7 +2586,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private async Task StartQueueWithConfirmationAsync()
     {
-        if (IsQueueRunning || QueueItems.Count == 0) return;
+        if (!CanStartStorageOperation() || !IsDriveAvailable || IsQueueRunning || QueueItems.Count == 0) return;
+        long mediaGeneration = _catalogGeneration;
 
         int pending = QueueItems.Count(i => i.Status is not InstallItemStatus.Succeeded and not InstallItemStatus.SucceededRebootRequired);
         if (pending == 0)
@@ -2614,9 +2619,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             $"Запустить последовательное выполнение {pending} элемент(ов)?",
             preview.ToString(),
             "Запустить очередь",
-            "Отмена");
+            "Отмена", isDanger: true);
 
-        if (!confirmed) return;
+        if (!confirmed || mediaGeneration != _catalogGeneration || !CanStartStorageOperation() || !MediaStillMatches()) return;
 
         // Reset previously stopped/failed items if user presses Start after retry
         IsQueueRunning = true;
@@ -2674,7 +2679,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                     }
                 });
 
-            ReinspectAllCards(reloadIcons: false);
+            await ReinspectAllCardsAsync(reloadIcons: false);
             RefreshHistory();
             ShowToast(
                 $"Очередь завершена: успешно {final.SucceededCount}, ошибок {final.FailedCount}, пропущено {final.SkippedCount}.",
@@ -2837,8 +2842,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void AddSource()
     {
+        if (!CanStartStorageOperation()) return;
         SourceEntry? created = _dialogs.ShowSourceEditor(null);
-        if (created is null) return;
+        if (created is null || !CanStartStorageOperation()) return;
 
         var usedIds = new HashSet<string>(Sources.Select(s => s.Id), StringComparer.OrdinalIgnoreCase);
         created.Id = IdGenerator.EnsureUnique(created.Id, created.Name, usedIds);
@@ -2860,6 +2866,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void EditSource(SourceItemViewModel? item)
     {
+        if (!CanStartStorageOperation()) return;
         if (item is null) return;
         SourceEntry snapshot = item.Entry.Clone();
         SourceEntry? updated = _dialogs.ShowSourceEditor(snapshot);
@@ -2881,6 +2888,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void DeleteSource(SourceItemViewModel? item)
     {
+        if (!CanStartStorageOperation()) return;
         if (item is null) return;
         if (!_dialogs.ShowConfirm(
             "Удалить источник?",
@@ -2946,7 +2954,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private async Task DownloadFromSourceAsync(SourceItemViewModel? item)
     {
-        if (item is null) return;
+        if (item is null || !CanStartStorageOperation() || !MediaStillMatches()) return;
         if (!item.HasDirectDownloadUrl)
         {
             _dialogs.ShowMessage(
@@ -2957,11 +2965,18 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
+        long mediaGeneration = _catalogGeneration;
         item.IsBusy = true;
         item.StatusMessage = "Проверка источника и размера файла (HTTP HEAD)...";
         using var probeCts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
 
         RemoteFileProbeResult probe = await _downloader.ProbeAsync(item.DirectDownloadUrl, probeCts.Token);
+        if (mediaGeneration != _catalogGeneration || !IsDriveAvailable)
+        {
+            item.IsBusy = false;
+            item.StatusMessage = "Накопитель изменился во время проверки источника.";
+            return;
+        }
         if (!probe.Success)
         {
             item.IsBusy = false;
@@ -2983,14 +2998,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             ? ByteSizeFormatter.Format(probe.ContentLengthBytes.Value)
             : "неизвестен (сервер не передал Content-Length)";
 
+        bool overwriteExisting = File.Exists(destPath);
         bool confirmed = _dialogs.ShowConfirm(
-            "Подтверждение загрузки на USB",
+            overwriteExisting ? "Заменить существующий файл на USB?" : "Подтверждение загрузки на USB",
             $"Скачать файл для «{item.Name}»?",
             $"Хост: {probe.Host}\nURL: {probe.Url}\nФайл: {probe.SuggestedFileName}\nРазмер: {sizeDisplay}\nИздатель: {item.Publisher}\nСохранить в: {destPath}\n\nПосле загрузки файл НЕ запускается автоматически и проверяется по SHA-256 / подписи Windows.",
             "Скачать",
-            "Отмена");
+            "Отмена", isDanger: overwriteExisting);
 
-        if (!confirmed)
+        if (!confirmed || mediaGeneration != _catalogGeneration || !MediaStillMatches())
         {
             item.IsBusy = false;
             item.StatusMessage = "Загрузка отменена до начала.";
@@ -3046,7 +3062,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
                 item.StatusMessage = $"Заблокировано · {blockReason}";
                 _logger.Error("Download", $"«{item.Name}»: {blockReason} | {verify.Summary}");
-                ReinspectAllCards(reloadIcons: false);
+                await ReinspectAllCardsAsync(reloadIcons: false);
                 SyncSourcesLinkedCards();
 
                 _dialogs.ShowMessage(
@@ -3059,14 +3075,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
             if (Path.GetExtension(dl.SavedFilePath).Equals(".zip", StringComparison.OrdinalIgnoreCase))
             {
-                ZipExtractResult extracted = await Task.Run(() => staging.Extract(_downloader), cancellationToken);
+                ZipExtractResult extracted = await Task.Run(() => staging.Extract(_downloader, cancellationToken), cancellationToken);
                 if (!extracted.Success)
                     throw new IOException($"Повреждённый или небезопасный ZIP-архив: {extracted.ErrorMessage}");
 
                 string? expectedName = Path.GetFileName(linked?.Entry.EffectiveExecutablePath);
-                string? primaryPath = extracted.DiscoveredExecutables.FirstOrDefault(path =>
-                    string.Equals(Path.GetFileName(path), expectedName, StringComparison.OrdinalIgnoreCase))
-                    ?? extracted.DiscoveredExecutables.FirstOrDefault();
+                string? primaryPath = ZipInstallStaging.SelectUniquePrimary(extracted.DiscoveredExecutables, expectedName, allowSingleWithoutExpected: false);
                 var (_, rejected) = await staging.VerifyPayloadAsync(_verification, primaryPath, item.Publisher, cancellationToken);
                 if (rejected is not null)
                 {
@@ -3078,12 +3092,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             }
 
             // Sources downloads the file only, even when ZIP inspection needed temporary extraction.
-            await Task.Run(() => staging.Commit(overwriteExisting: true, cancellationToken, includePayload: false), cancellationToken);
+            await Task.Run(() => staging.Commit(overwriteExisting, cancellationToken, includePayload: false), cancellationToken);
 
             item.StatusMessage = verify.SignatureStatus == SignatureStatus.Unsigned && !isArchive
                 ? $"Загружено (без подписи) · {verify.Summary}"
                 : $"Загружено · {verify.Summary}";
-            ReinspectAllCards(reloadIcons: false);
+            await ReinspectAllCardsAsync(reloadIcons: false);
             SyncSourcesLinkedCards();
 
             string extraNote = verify.SignatureStatus == SignatureStatus.Unsigned && !isArchive
@@ -3145,19 +3159,20 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         try
         {
             RuntimePackageStatus status = await Task.Run(_vcRuntimes.InspectPackage);
-            if (generation == _vcInspectionGeneration)
+            if (!_disposed && generation == _vcInspectionGeneration)
                 VcRuntimeStatus = status;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             _logger.Warn("VcRuntimes", $"Проверка комплекта не завершена: {ex.Message}");
-            if (generation == _vcInspectionGeneration && ActiveSection == AppSection.VcRuntimes)
+            if (!_disposed && generation == _vcInspectionGeneration && ActiveSection == AppSection.VcRuntimes)
                 ShowToast($"Проверка комплекта не завершена: {ex.Message}", "#EF4444");
         }
     }
 
     private async Task RunVcRuntimesWithConfirmationAsync()
     {
+        if (!CanStartStorageOperation() || !MediaStillMatches()) return;
         // The service stages the local package and checks required files before starting.
         if (VcRuntimeStatus is not { IsReady: true } status) return;
 
@@ -3277,11 +3292,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             {
                 var fileInfo = new FileInfo(path);
                 TweakerScriptSizeText = ByteSizeFormatter.Format(fileInfo.Length);
-                string content = File.ReadAllText(path, Encoding.UTF8);
                 const int maxPreviewChars = 60_000;
-                TweakerScriptPreview = content.Length > maxPreviewChars
-                    ? content[..maxPreviewChars] + Environment.NewLine + "... (предпросмотр обрезан)"
-                    : content;
+                using var reader = new StreamReader(path, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+                char[] buffer = new char[maxPreviewChars + 1];
+                int count = reader.ReadBlock(buffer, 0, buffer.Length);
+                TweakerScriptPreview = new string(buffer, 0, Math.Min(count, maxPreviewChars)) +
+                    (count > maxPreviewChars ? Environment.NewLine + "... (предпросмотр обрезан)" : string.Empty);
             }
             catch (Exception ex)
             {
@@ -3352,7 +3368,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private async Task ApplyTweakerItemAsync(TweakerItemViewModel item)
     {
-        if (IsTweakerBusy) return;
+        if (!CanStartStorageOperation() || !ConfirmTweakerAction(item.Definition, apply: true) || !CanStartStorageOperation()) return;
 
         IsTweakerBusy = true;
         item.IsBusy = true;
@@ -3387,7 +3403,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private async Task RestoreTweakerItemAsync(TweakerItemViewModel item)
     {
-        if (IsTweakerBusy) return;
+        if (!CanStartStorageOperation() || !ConfirmTweakerAction(item.Definition, apply: false) || !CanStartStorageOperation()) return;
 
         IsTweakerBusy = true;
         item.IsBusy = true;
@@ -3469,12 +3485,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             subtitle,
             sb.ToString().TrimEnd(),
             action,
-            "Отмена");
+            "Отмена", isDanger: true);
     }
 
     private async Task ApplyRecommendedTweaksAsync()
     {
-        if (IsTweakerBusy) return;
+        if (!CanStartStorageOperation() ||
+            !_dialogs.ShowConfirm("Применить рекомендуемый профиль?", "Будут изменены системные настройки из рекомендуемого набора.", "Перед изменениями будет сохранён снимок для возможного отката.", "Применить", "Отмена", isDanger: true) ||
+            !CanStartStorageOperation()) return;
 
         IsTweakerBusy = true;
         try
@@ -3500,7 +3518,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private async Task ApplyAllSafeTweaksAsync()
     {
-        if (IsTweakerBusy) return;
+        if (!CanStartStorageOperation() ||
+            !_dialogs.ShowConfirm("Применить все безопасные твики?", "Будет изменено несколько системных настроек.", "Перед изменениями будет сохранён снимок; опасная группа не применяется.", "Применить", "Отмена", isDanger: true) ||
+            !CanStartStorageOperation()) return;
 
         IsTweakerBusy = true;
         try
@@ -3526,7 +3546,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private async Task RestoreAllTweaksAsync()
     {
-        if (IsTweakerBusy) return;
+        if (!CanStartStorageOperation() ||
+            !_dialogs.ShowConfirm("Восстановить все твики?", "Будут восстановлены значения из резервной копии.", "Используется только снимок текущего ПК и пользователя.", "Восстановить", "Отмена", isDanger: true) ||
+            !CanStartStorageOperation()) return;
 
         IsTweakerBusy = true;
         try
@@ -3559,7 +3581,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         if (IsTweakerBusy) return;
 
-        // Deep diagnostics run directly (user requested no confirmations).
+        // Deep DISM/SFC diagnostics may repair Windows components.
+        if (deep && !_dialogs.ShowConfirm("Запустить глубокую диагностику?",
+            "DISM/SFC могут изменять системные компоненты при восстановлении.",
+            "Быстрая диагностика не требует такого подтверждения.", "Запустить", "Отмена", isDanger: true)) return;
 
         IsTweakerBusy = true;
         TweakerDiagnosticsOutput = deep
@@ -3615,7 +3640,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private async Task CreateTweakerRestorePointAsync()
     {
-        if (IsTweakerBusy) return;
+        if (!CanStartStorageOperation() ||
+            !_dialogs.ShowConfirm("Создать точку восстановления?", "Будет создана системная точка восстановления Windows.", "Операция может занять некоторое время.", "Создать", "Отмена", isDanger: true) ||
+            !CanStartStorageOperation()) return;
 
         IsTweakerBusy = true;
         try
@@ -3639,7 +3666,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private async Task EnableFirewallAsync()
     {
-        if (IsTweakerBusy) return;
+        if (!CanStartStorageOperation() ||
+            !_dialogs.ShowConfirm("Включить брандмауэр?", "Будет изменена конфигурация брандмауэра Windows.", "Включение выполняется для всех профилей.", "Включить", "Отмена", isDanger: true) ||
+            !CanStartStorageOperation()) return;
 
         IsTweakerBusy = true;
         try
@@ -3692,6 +3721,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
+        if (!CanStartStorageOperation() || !_dialogs.ShowConfirm("Запустить встроенный твикер?",
+            "Встроенный Win10Tweaker позволяет изменять системные параметры.",
+            "Будет запущен только встроенный шаблон; файлы из Scripts/ не исполняются.",
+            "Запустить", "Отмена", isDanger: true) || !CanStartStorageOperation()) return;
         _bundledTweakerRunning = true;
         try
         {
@@ -3779,22 +3812,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     // --- Drivers & Scripts ---
 
-    private void RefreshScripts()
-    {
-        var result = _scriptCatalog.ListScripts();
-        ScriptFiles.Clear();
-        foreach (var script in result.Files)
-            ScriptFiles.Add(script);
-
-        ScriptCatalogWarnings.Clear();
-        foreach (string warning in result.Warnings)
-            ScriptCatalogWarnings.Add(warning);
-
-        HasScriptCatalogWarnings = ScriptCatalogWarnings.Count != 0;
-        ScriptFilesCount = ScriptFiles.Count;
-        OnPropertyChanged(nameof(IsScriptsEmpty));
-        OnPropertyChanged(nameof(ActiveSectionSubtitle));
-    }
+    private void RefreshScripts() => _ = RefreshScriptsAsync();
 
     private void OpenScriptItemFolder(ScriptFileInfo? item)
     {
@@ -3806,6 +3824,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void OpenSettings()
     {
+        if (!CanReloadOrSwitchStorage()) return;
         SaveCurrentProfileStateToSettings();
         LauncherSettings? updated = _dialogs.ShowSettings(_settings);
         if (updated is null) return;
@@ -3818,6 +3837,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             !string.Equals(_settings.FolderPaths.VcRuntimesSubfolder, updated.FolderPaths.VcRuntimesSubfolder, StringComparison.OrdinalIgnoreCase) ||
             !string.Equals(_settings.FolderPaths.Scripts, updated.FolderPaths.Scripts, StringComparison.OrdinalIgnoreCase);
 
+        if (!CanReloadOrSwitchStorage()) return; // Modal dialog may pump device-change events.
         _settings = updated;
         _settings.Normalize();
         OnPropertyChanged(nameof(CurrentSettings));
@@ -3830,6 +3850,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
         else
         {
+            _paths.SetExternalStorageRoot(null);
             _settings.SelectedStorageRoot = _paths.ActiveStorageRoot;
         }
         bool storageRootChanged = !string.Equals(previousStorageRoot, _paths.ActiveStorageRoot,
@@ -3879,6 +3900,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void OpenUsbInfo()
     {
+        if (!CanReloadOrSwitchStorage()) return;
         _dialogs.ShowUsbInfo(onFoldersCreated: () =>
         {
             RefreshDriveStatus(checkAvailabilityOnReconnect: false);
@@ -3890,9 +3912,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void EnsureUsbFolders()
     {
+        if (!CanStartStorageOperation() || !MediaStillMatches()) return;
         var result = _programsStructure.EnsureHierarchyAtRoot(
             _paths.ActiveStorageRoot,
-            _allCards.Select(c => c.Entry),
+            _allCards.Where(c => !c.IsFolderDerived).Select(c => c.Entry),
             createProgramsIfMissing: true,
             autoCreateMissing: true,
             createGuideFile: true);
@@ -3915,6 +3938,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void OpenFolderOrCreate(string folderPath, string label)
     {
+        if (IsRefreshing || IsStorageSwitching) return;
         if (Directory.Exists(folderPath))
         {
             if (!_launcher.OpenFolderInExplorer(folderPath, null, out string? error))
@@ -3951,166 +3975,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private AppCardViewModel CreateCard(AppEntry entry, AppAvailabilitySnapshot? snapshot = null) =>
         new(entry, _paths, _availability, OnCardBrowserSelectionChanged, OnCardInstallSelectionChanged, snapshot);
-
-    private void RefreshCategorySidebar()
-    {
-        var categoryKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        if (Directory.Exists(_paths.ProgramsDirectory))
-        {
-            try
-            {
-                foreach (string directory in Directory.EnumerateDirectories(_paths.ProgramsDirectory))
-                {
-                    string folder = Path.GetFileName(directory) ?? string.Empty;
-                    if (UsbHierarchyCatalog.KnownCategorySubfolders.Contains(folder, StringComparer.OrdinalIgnoreCase))
-                    {
-                        categoryKeys.Add(CategoryCatalog.NormalizeAssignableKey(folder));
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.Warn("Catalog", $"Не удалось прочитать категории Programs: {ex.Message}");
-            }
-        }
-
-        Categories.Clear();
-        Categories.Add(new CategoryItemViewModel(CategoryCatalog.GetDefinition("All")));
-        foreach (string key in UsbHierarchyCatalog.KnownCategorySubfolders
-                     .Select(CategoryCatalog.NormalizeAssignableKey)
-                     .Distinct(StringComparer.OrdinalIgnoreCase)
-                     .Where(categoryKeys.Contains))
-        {
-            Categories.Add(new CategoryItemViewModel(CategoryCatalog.GetDefinition(key)));
-        }
-
-        if (!Categories.Any(category => string.Equals(category.Key, SelectedCategoryKey, StringComparison.OrdinalIgnoreCase)))
-        {
-            SelectedCategoryKey = "All";
-        }
-    }
-
-    private async Task RefreshStorageContextAsync(bool reloadIcons)
-    {
-        if (IsStorageSwitching) return;
-        IsStorageSwitching = true;
-        try
-        {
-            UpdateActiveStorageIndicators();
-            ShowToast(LocalizationService.Translate("Загрузка каталога выбранного диска…"), "#22D3EE");
-
-            AppCardViewModel[] registeredCards = _allCards
-                .Where(card => !card.Id.StartsWith("folder-", StringComparison.OrdinalIgnoreCase))
-                .ToArray();
-            AppEntry[] registeredEntries = registeredCards.Select(card => card.Entry).ToArray();
-
-            var result = await Task.Run(() =>
-            {
-                AllDrivesAuditSummary audit = _programsStructure.AuditAllDrives(
-                    registeredEntries,
-                    autoCreateMissingOnExistingPrograms: false,
-                    includeLauncherRootEvenIfMissing: false,
-                    createGuideFile: false);
-                IReadOnlyList<AppEntry> folderEntries = ProgramsFolderCatalog.DiscoverUnregisteredFolders(
-                    _paths.ProgramsDirectory,
-                    registeredEntries,
-                    _paths.TryResolvePath,
-                    fullPath => _paths.ToPortablePath(fullPath).Path);
-                var snapshots = registeredEntries.Concat(folderEntries)
-                    .Select(entry => (Entry: entry, Snapshot: _availability.Inspect(entry)))
-                    .ToArray();
-                DriveStatusInfo driveStatus = _driveMonitor.GetStatus(includeDetails: false);
-                return (Audit: audit, FolderEntries: folderEntries, Snapshots: snapshots, DriveStatus: driveStatus);
-            });
-
-            AuditedDrives.Clear();
-            foreach (DriveProgramsAuditResult drive in result.Audit.Drives) AuditedDrives.Add(drive);
-            DetectedProgramsDrivesCount = result.Audit.DrivesWithProgramsCount;
-            LastAuditCreatedFoldersCount = result.Audit.TotalCreatedFolders;
-            DriveAuditSummaryText = result.Audit.Summary;
-            DriveAuditAccentHex = result.Audit.TotalFailedFolders > 0
-                ? "#FBBF24"
-                : result.Audit.DrivesWithProgramsCount > 0 ? "#34D399" : "#94A3B8";
-
-            var snapshotByEntry = result.Snapshots.ToDictionary(item => item.Entry, item => item.Snapshot);
-            _allCards.Clear();
-            foreach (AppCardViewModel card in registeredCards)
-            {
-                if (snapshotByEntry.TryGetValue(card.Entry, out AppAvailabilitySnapshot? snapshot))
-                {
-                    card.ApplyAvailabilitySnapshot(snapshot);
-                }
-                _allCards.Add(card);
-            }
-            foreach (AppEntry entry in result.FolderEntries)
-            {
-                _allCards.Add(CreateCard(entry, snapshotByEntry[entry]));
-            }
-
-            RefreshCategorySidebar();
-            RebuildProfileViews();
-            ApplyManageFilter();
-            SyncSourcesLinkedCards();
-            RefreshDriveStatusFromInfo(result.DriveStatus);
-            RefreshVcRuntimes();
-            RefreshScripts();
-            OnPropertyChanged(nameof(TotalCatalogCount));
-            if (reloadIcons) StartAsyncIconLoading();
-            PersistSettingsSafely();
-        }
-        catch (Exception ex)
-        {
-            _logger.Error("Storage", $"Не удалось переключить каталог хранилища {_paths.ActiveStorageRoot}.", ex);
-            ShowToast($"Ошибка чтения выбранного диска: {ex.Message}", "#EF4444");
-        }
-        finally
-        {
-            IsStorageSwitching = false;
-            UpdateActiveStorageIndicators();
-        }
-    }
-
-    private void RefreshFolderCatalogEntries()
-    {
-        RefreshCategorySidebar();
-        _allCards.RemoveAll(card => card.Id.StartsWith("folder-", StringComparison.OrdinalIgnoreCase));
-        AppEntry[] registeredEntries = _allCards.Select(card => card.Entry).ToArray();
-        IReadOnlyList<AppEntry> discovered = ProgramsFolderCatalog.DiscoverUnregisteredFolders(
-            _paths.ProgramsDirectory,
-            registeredEntries,
-            _paths.TryResolvePath,
-            fullPath => _paths.ToPortablePath(fullPath).Path);
-
-        foreach (AppEntry entry in discovered)
-        {
-            _allCards.Add(CreateCard(entry));
-        }
-
-        if (discovered.Count > 0)
-        {
-            _logger.Info("Catalog", $"Из активной папки Programs добавлены новые каталожные папки: {discovered.Count}.");
-        }
-
-        OnPropertyChanged(nameof(TotalCatalogCount));
-        ApplyCatalogFilter();
-        ApplyManageFilter();
-    }
-
-    private void ReinspectAllCards(bool reloadIcons)
-    {
-        foreach (var card in _allCards)
-        {
-            card.RefreshAvailability(_availability);
-        }
-
-        RebuildProfileViews();
-        ApplyManageFilter();
-        SyncSourcesLinkedCards();
-        if (reloadIcons)
-        {
-            StartAsyncIconLoading();
-        }
-    }
 
     private AppsConfig BuildAppsConfig(AppEntry? additionalEntry = null)
     {
@@ -4149,31 +4013,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     }
 
     private bool PersistSettingsSafely() => _settingsService.Save(_settings, out _);
-
-    private void StartAsyncIconLoading()
-    {
-        _iconLoadCts?.Cancel();
-        _iconLoadCts?.Dispose();
-        var cts = new CancellationTokenSource();
-        _iconLoadCts = cts;
-
-        var snapshot = _allCards.ToArray();
-        _ = Task.Run(async () =>
-        {
-            foreach (var card in snapshot)
-            {
-                if (cts.IsCancellationRequested) break;
-                try
-                {
-                    await card.LoadIconAsync(_iconExtractor, cts.Token).ConfigureAwait(false);
-                }
-                catch
-                {
-                    // Ignore transient extraction failures.
-                }
-            }
-        }, cts.Token);
-    }
 
     private void ShowToast(string message, string accentHex = "#8B5CF6")
     {
@@ -4228,8 +4067,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _toastTimer.Stop();
         _logger.EntryLogged -= OnLoggerEntryLogged;
         LocalizationService.LanguageChanged -= OnLanguageChanged;
-        _iconLoadCts?.Cancel();
-        _iconLoadCts?.Dispose();
+        _catalogGeneration++;
+        _catalogRefreshCts?.Cancel();
+        foreach (CancellationTokenSource copy in _activePortableCopies.Values) copy.Cancel();
+        _searchFilterTimer?.Stop();
+        CancelDeferredCardLoading();
         _downloadCts?.Cancel();
         _downloadCts?.Dispose();
         _onlineSearchCts?.Cancel();

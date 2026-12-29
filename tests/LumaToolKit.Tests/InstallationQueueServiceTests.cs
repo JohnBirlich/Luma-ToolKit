@@ -252,6 +252,141 @@ public sealed class InstallationQueueServiceTests : IDisposable
         Assert.Equal(InstallItemStatus.StoppedBeforeStart, items[1].Status);
     }
 
+    [Fact]
+    public async Task StopCancelsActiveDownloadWithoutLaunchingAnInstaller()
+    {
+        var downloader = new CancellableDownload();
+        int launches = 0;
+        var runner = new FakeProcessRunner(req =>
+        {
+            launches++;
+            return Task.FromResult(new ProcessRunResult(true, false, 0, null));
+        });
+        var service = new InstallationQueueService(_paths, _availability, runner, _logger,
+            missingDownloader: downloader, verification: new TrustedStubVerifier());
+        var items = new List<InstallQueueItem>
+        {
+            new() { ProfileKey = ProfileKeys.Basic, Entry = new AppEntry { Id = "missing", Name = "Missing", ProgramType = "Installer", MainExecutable = "../Programs/Diagnostics/NoFile/Installer/missing.exe" } },
+            new() { ProfileKey = ProfileKeys.Basic, Entry = new AppEntry { Id = "later", Name = "Later", ProgramType = "Installer", MainExecutable = "../Programs/Diagnostics/NoFile/Installer/later.exe" } }
+        };
+        Task<InstallQueueProgress> running = service.ExecuteQueueAsync(items,
+            new InstallExecutionOptions(false, DownloadMissingFromOfficialSources: true));
+        await downloader.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        service.RequestStopAfterCurrent();
+        var done = await running.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(0, launches);
+        Assert.All(items, item => Assert.Equal(InstallItemStatus.StoppedBeforeStart, item.Status));
+        Assert.Equal(2, done.SkippedCount);
+        Assert.True(done.StopRequested);
+    }
+
+    [Fact]
+    public void MalformedInstallationHistoryIsNotReplacedOnAppend()
+    {
+        var service = new InstallationQueueService(_paths, _availability,
+            new FakeProcessRunner(req => Task.FromResult(new ProcessRunResult(true, false, 0, null))), _logger);
+        service.AppendHistoryRecord(new InstallHistoryRecord { AppName = "Original" });
+        Assert.Single(service.LoadHistory());
+        File.WriteAllText(_paths.InstallHistoryPath, "{ broken");
+        Assert.Single(service.LoadHistory());
+        service.AppendHistoryRecord(new InstallHistoryRecord { AppName = "New" });
+        Assert.Equal("{ broken", File.ReadAllText(_paths.InstallHistoryPath));
+    }
+
+    [Fact]
+    public async Task MissingInstallerDoesNotFallBackToSameNamedPortableVariant()
+    {
+        string portable = Path.Combine(_paths.ProgramsDirectory, "AndroidTools", "ADB", "Portable", "ADB.exe");
+        Directory.CreateDirectory(Path.GetDirectoryName(portable)!);
+        File.WriteAllBytes(portable, [1]);
+        var entry = new AppEntry
+        {
+            Id = "adb", Name = "ADB", ProgramType = "Installer", MainExecutable = "../Programs/AndroidTools/ADB/Installer/ADB.exe",
+            Variants = [new AppVariant { ProgramType = "Portable", MainExecutable = "../Programs/AndroidTools/ADB/Portable/ADB.exe" }]
+        };
+        int launches = 0;
+        var service = new InstallationQueueService(_paths, _availability,
+            new FakeProcessRunner(req => { launches++; return Task.FromResult(new ProcessRunResult(true, false, 0, null)); }), _logger);
+        var item = new InstallQueueItem { Entry = entry, ProfileKey = ProfileKeys.Basic };
+        await service.ExecuteQueueAsync([item], new InstallExecutionOptions(false));
+        Assert.Equal(0, launches);
+        Assert.Equal(InstallItemStatus.SkippedMissing, item.Status);
+    }
+
+    [Fact]
+    public async Task QueueUsesExplicitInstallerVariantMetadataRatherThanPortablePrimary()
+    {
+        string portable = Path.Combine(_paths.ProgramsDirectory, "Browsers", "Both", "Portable", "Both.exe");
+        string installer = Path.Combine(_paths.ProgramsDirectory, "Browsers", "Both", "Installer", "Both.exe");
+        Directory.CreateDirectory(Path.GetDirectoryName(portable)!);
+        Directory.CreateDirectory(Path.GetDirectoryName(installer)!);
+        File.WriteAllBytes(portable, [1]);
+        File.WriteAllBytes(installer, [2]);
+        var entry = new AppEntry
+        {
+            Id = "both", Name = "Both", IsBrowser = true, ProgramType = "Portable",
+            MainExecutable = "../Programs/Browsers/Both/Portable/Both.exe", Arguments = "/portable",
+            Variants = [new AppVariant { ProgramType = "Installer", MainExecutable = "../Programs/Browsers/Both/Installer/Both.exe",
+                SilentArguments = "/specific", SupportsSilentInstall = true, RunAsAdmin = false }]
+        };
+        var launched = new List<ProcessRunRequest>();
+        var service = new InstallationQueueService(_paths, _availability,
+            new FakeProcessRunner(req => { launched.Add(req); return Task.FromResult(new ProcessRunResult(true, false, 0, null)); }), _logger);
+        var item = new InstallQueueItem { Entry = entry, ProfileKey = ProfileKeys.Basic };
+        await service.ExecuteQueueAsync([item], new InstallExecutionOptions(true));
+        var request = Assert.Single(launched);
+        Assert.Equal(installer, request.FileName);
+        Assert.Equal("/specific", request.Arguments);
+        Assert.False(request.RunAsAdmin);
+    }
+
+    [Fact]
+    public async Task MultipleAliasesDoNotRunWithoutExplicitSelectionAndForeignOverrideIsRejected()
+    {
+        string root = Path.Combine(_paths.ProgramsDirectory, "Diagnostics", "Aliases", "Installer");
+        string foreign = Path.Combine(_paths.ProgramsDirectory, "Diagnostics", "Foreign", "Installer", "one.exe");
+        Directory.CreateDirectory(root);
+        Directory.CreateDirectory(Path.GetDirectoryName(foreign)!);
+        File.WriteAllBytes(Path.Combine(root, "one.exe"), [1]);
+        File.WriteAllBytes(Path.Combine(root, "two.exe"), [2]);
+        File.WriteAllBytes(foreign, [3]);
+        var entry = new AppEntry
+        {
+            Id = "aliases", Name = "Aliases", ProgramType = "Installer", MainExecutable = "../Programs/Diagnostics/Aliases/Installer/missing.exe",
+            AdditionalExecutables = ["../Programs/Diagnostics/Aliases/Installer/one.exe", "../Programs/Diagnostics/Aliases/Installer/two.exe"]
+        };
+        var launched = new List<ProcessRunRequest>();
+        var service = new InstallationQueueService(_paths, _availability,
+            new FakeProcessRunner(req => { launched.Add(req); return Task.FromResult(new ProcessRunResult(true, false, 0, null)); }), _logger);
+        var item = new InstallQueueItem { Entry = entry, ProfileKey = ProfileKeys.Basic };
+        await service.ExecuteQueueAsync([item], new InstallExecutionOptions(false));
+        Assert.Empty(launched);
+        Assert.Equal(InstallItemStatus.SkippedMissing, item.Status);
+        item.OverrideExecutableRelativePath = "../Programs/Diagnostics/Foreign/Installer/one.exe";
+        await service.ExecuteQueueAsync([item], new InstallExecutionOptions(false));
+        Assert.Empty(launched);
+        item.OverrideExecutableRelativePath = "../Programs/Diagnostics/Aliases/Installer/two.exe";
+        await service.ExecuteQueueAsync([item], new InstallExecutionOptions(false));
+        Assert.Equal(Path.Combine(root, "two.exe"), Assert.Single(launched).FileName);
+    }
+
+    private sealed class CancellableDownload : IMissingAppsDownloadService
+    {
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public async Task<BatchDownloadItemResult> DownloadSingleMissingAsync(AppEntry app, SourceEntry? source,
+            BatchDownloadOptions? options = null, IProgress<DownloadProgressInfo>? fileProgress = null,
+            CancellationToken cancellationToken = default)
+        {
+            Entered.TrySetResult();
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            throw new InvalidOperationException("Download should have been cancelled.");
+        }
+        public Task<BatchDownloadSummary> DownloadBatchAsync(IReadOnlyList<AppEntry> apps,
+            IReadOnlyDictionary<string, SourceEntry> sourcesById, BatchDownloadOptions? options = null,
+            IProgress<BatchDownloadProgress>? progress = null, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_usbRoot))

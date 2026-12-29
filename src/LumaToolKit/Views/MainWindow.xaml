@@ -509,6 +509,17 @@
                     <pages:VcRuntimesPage Style="{StaticResource AnimatedPageHostStyle}" Visibility="{Binding ActiveSection, Converter={StaticResource EqualsToVisibilityConverter}, ConverterParameter=VcRuntimes}" />
                     <pages:TweakerPage Style="{StaticResource AnimatedPageHostStyle}" Visibility="{Binding ActiveSection, Converter={StaticResource EqualsToVisibilityConverter}, ConverterParameter=Tweaker}" />
 
+                    <!-- Non-modal progress: navigation and search remain responsive while the USB is inspected. -->
+                    <Border Panel.ZIndex="20" HorizontalAlignment="Right" VerticalAlignment="Top"
+                            Margin="12,10,22,0" Padding="12,8" CornerRadius="8" IsHitTestVisible="False"
+                            Background="{DynamicResource BrushSurfaceElevated}" BorderBrush="{DynamicResource BrushBorderSubtle}" BorderThickness="1"
+                            Visibility="{Binding IsRefreshing, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <StackPanel>
+                            <TextBlock Text="Чтение каталога…" Foreground="{DynamicResource BrushTextPrimary}" FontSize="11.5" />
+                            <ProgressBar Height="3" Margin="0,6,0,0" IsIndeterminate="True" Style="{StaticResource ModernProgressBarStyle}" />
+                        </StackPanel>
+                    </Border>
+
                     <!-- Floating Toast Notification -->
                     <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,22,18" MaxWidth="480"
                             CornerRadius="10" Padding="14,10" Background="{DynamicResource BrushSurfaceElevated}"

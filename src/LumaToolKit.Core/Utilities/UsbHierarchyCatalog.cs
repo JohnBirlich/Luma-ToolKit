@@ -307,6 +307,89 @@ public static class UsbHierarchyCatalog
     /// including the exact canonical Programs hierarchy plus Runtimes and Scripts.
     /// Drivers are intentionally excluded; profile-specific folders are never created.
     /// </summary>
+    // These are exact shipped paths, not a global filename or category search.
+    // Keep aliases for existing media without recreating retired stock folders.
+    private static readonly (string Id, string Canonical, string[] Legacy)[] StockPaths =
+    [
+        ("occt", "Diagnostics/OCCT/OCCT.exe", ["Benchmarks/OCCT/Installer/OCCT.exe"]),
+        ("h2testw", "Diagnostics/H2testw/Portable/h2testw.exe", ["Storage/H2testw/Portable/h2testw.exe"]),
+        ("validrive", "Diagnostics/ValiDrive/Portable/ValiDrive.exe", ["Storage/ValiDrive/Portable/ValiDrive.exe"]),
+        ("victoria", "Diagnostics/Victoria/Portable/Victoria.exe", ["Storage/Victoria/Portable/Victoria.exe"]),
+        ("virtualbox", "Virtualization/OracleVirtualBox/Installer/VirtualBox-win.exe", ["Virtualization/Oracle VirtualBox/Installer/VirtualBox-win.exe"]),
+        ("happ-setup", "Network/Happ/Installer/setup-Happ.x64.exe", ["Network/Happ-Setup/Installer/setup-Happ.x64.exe"]),
+        ("stardesk", "RemoteAccess/StarDesk/Installer/StarDeskSetup.exe", ["Network/StarDesk/Installer/StarDeskSetup.exe", "Network/StarDesk/Installer/StarDesk.exe", "RemoteAccess/StarDesk/Installer/StarDesk.exe"]),
+        ("browser-tor", "Browsers/Tor/tor-browser-windows-x86_64.exe", ["Browsers/TorBrowser/Installer/tor-browser-windows-x86_64.exe", "Browsers/TorBrowser/Installer/torbrowser-install-win64.exe", "Browsers/Tor/torbrowser-install-win64.exe"]),
+        ("office-pro-plus", "Productivity/Office Pro Plus 2007/Installer/setup.exe", ["Other/OfficeProPlus/Package/setup.exe", "Other/OfficeProPlus/Package/OfficeProPlus.exe", "Productivity/Office Pro Plus 2007/Installer/OfficeProPlus.exe"])
+    ];
+
+    public static IEnumerable<string> GetCompatibleStockPaths(string flatPath)
+    {
+        if (!flatPath.StartsWith("Programs/", StringComparison.OrdinalIgnoreCase)) yield break;
+        string tail = flatPath["Programs/".Length..];
+        foreach (var group in StockPaths)
+        {
+            var paths = group.Legacy.Prepend(group.Canonical);
+            if (!paths.Contains(tail, StringComparer.OrdinalIgnoreCase)) continue;
+            foreach (string path in paths)
+                if (!path.Equals(tail, StringComparison.OrdinalIgnoreCase))
+                    yield return "Programs/" + path;
+        }
+    }
+
+    public static void NormalizeKnownStockPaths(AppEntry app)
+    {
+        // Only migrate exact obsolete path + stock ID; never rewrite user-supplied paths.
+        string Map(string value)
+        {
+            foreach (var group in StockPaths)
+                if (group.Id.Equals(app.Id, StringComparison.OrdinalIgnoreCase) &&
+                    group.Legacy.Any(path => value.Equals("../Programs/" + path, StringComparison.OrdinalIgnoreCase)))
+                    return "../Programs/" + group.Canonical;
+            return value;
+        }
+        app.Path = Map(app.Path);
+        app.MainExecutable = Map(app.MainExecutable);
+        if (app.Id.Equals("occt", StringComparison.OrdinalIgnoreCase) &&
+            app.MainExecutable.Equals("../Programs/Diagnostics/OCCT/OCCT.exe", StringComparison.OrdinalIgnoreCase))
+        {
+            app.Category = "Diagnostics";
+            app.ProgramType = nameof(ProgramType.Portable);
+        }
+        if (app.Id.Equals("adb-appcontrol", StringComparison.OrdinalIgnoreCase) &&
+            app.MainExecutable.Equals("../Programs/AndroidTools/ADB AppControl/Installer/ADBAppControl.exe", StringComparison.OrdinalIgnoreCase))
+        {
+            app.ProgramType = nameof(ProgramType.Installer);
+            if (!app.Variants.Any(v => v.ParsedProgramType == ProgramType.Portable))
+                app.Variants.Add(new AppVariant
+                {
+                    ProgramType = nameof(ProgramType.Portable),
+                    Path = "../Programs/AndroidTools/ADB AppControl/Portable/ADBAppControl.exe",
+                    MainExecutable = "../Programs/AndroidTools/ADB AppControl/Portable/ADBAppControl.exe"
+                });
+        }
+        if ((app.Id is "h2testw" or "validrive" or "victoria") &&
+            app.MainExecutable.StartsWith("../Programs/Diagnostics/", StringComparison.OrdinalIgnoreCase))
+            app.Category = "Diagnostics";
+    }
+
+    private static bool IsRetiredStockPath(AppEntry app, string folder, FolderPathOverrides cfg)
+    {
+        string prefix = cfg.Programs + "/";
+        if (!folder.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return false;
+        string relative = folder[prefix.Length..];
+        foreach (var group in StockPaths)
+            if (group.Id.Equals(app.Id, StringComparison.OrdinalIgnoreCase) &&
+                group.Legacy.Any(path => relative.Equals(path[..path.LastIndexOf('/')], StringComparison.OrdinalIgnoreCase)) &&
+                !relative.Equals(group.Canonical[..group.Canonical.LastIndexOf('/')], StringComparison.OrdinalIgnoreCase))
+                return true;
+        // These retired stock records remain readable if users have them, but Repair
+        // does not resurrect previously removed stock folders.
+        return (app.Id.Equals("3dmark-11", StringComparison.OrdinalIgnoreCase) &&
+                relative.Equals("Benchmarks/3DMark11/Installer", StringComparison.OrdinalIgnoreCase)) ||
+               (app.Id.Equals("cinebench", StringComparison.OrdinalIgnoreCase) &&
+                relative.Equals("Benchmarks/Cinebench/Portable", StringComparison.OrdinalIgnoreCase));
+    }
+
     public static IReadOnlyList<string> GetExpectedRelativeFolders(
         FolderPathOverrides? overrides = null,
         IEnumerable<AppEntry>? customApps = null,
@@ -357,9 +440,17 @@ public static class UsbHierarchyCatalog
                 }
 
                 string? customFolder = TryExtractRootRelativeFolder(app, cfg);
-                if (!string.IsNullOrWhiteSpace(customFolder))
-                {
+                if (!string.IsNullOrWhiteSpace(customFolder) && !IsRetiredStockPath(app, customFolder, cfg))
                     Add(customFolder);
+                foreach (AppVariant variant in app.Variants ?? [])
+                {
+                    if (variant is null || variant.ParsedProgramType == ProgramType.System) continue;
+                    string? variantFolder = TryExtractRootRelativeFolder(new AppEntry
+                    {
+                        Id = app.Id, ProgramType = variant.ProgramType, Path = variant.Path, MainExecutable = variant.MainExecutable
+                    }, cfg);
+                    if (!string.IsNullOrWhiteSpace(variantFolder) && !IsRetiredStockPath(app, variantFolder, cfg))
+                        Add(variantFolder);
                 }
             }
         }
@@ -424,6 +515,7 @@ public static class UsbHierarchyCatalog
         string folder = norm;
         if (ext.Equals(".exe", StringComparison.OrdinalIgnoreCase) ||
             ext.Equals(".msi", StringComparison.OrdinalIgnoreCase) ||
+            ext.Equals(".msix", StringComparison.OrdinalIgnoreCase) ||
             ext.Equals(".bat", StringComparison.OrdinalIgnoreCase) ||
             ext.Equals(".cmd", StringComparison.OrdinalIgnoreCase) ||
             ext.Equals(".ps1", StringComparison.OrdinalIgnoreCase))

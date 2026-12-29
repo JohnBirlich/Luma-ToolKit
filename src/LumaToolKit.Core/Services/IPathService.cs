@@ -100,6 +100,6 @@ public interface IPathService
     /// <summary>Ensures Data, Data/Logs, Data/Backups, and Data/Cache directories exist beside Luma-ToolKit.exe.</summary>
     void EnsureLauncherDataDirectories();
 
-    /// <summary>Gets the canonical expected USB subdirectories under Programs/ (including all 52 program folders), Runtimes/, and Scripts/.</summary>
+    /// <summary>Gets the canonical expected USB subdirectories under Programs/ (including all canonical program folders), Runtimes/, and Scripts/.</summary>
     IReadOnlyList<string> GetExpectedUsbRelativeFolders(IEnumerable<AppEntry>? customApps = null);
 }

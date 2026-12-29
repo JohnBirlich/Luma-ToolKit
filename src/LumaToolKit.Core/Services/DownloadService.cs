@@ -320,8 +320,13 @@ public sealed class DownloadService : IDownloadService, IDisposable
         string zipFilePath,
         string destinationFolder,
         bool deleteArchiveAfterExtract = false,
-        ZipConflictPolicy conflictPolicy = ZipConflictPolicy.Overwrite)
+        ZipConflictPolicy conflictPolicy = ZipConflictPolicy.Overwrite) =>
+        ExtractZipSafely(zipFilePath, destinationFolder, deleteArchiveAfterExtract, conflictPolicy, CancellationToken.None);
+
+    public ZipExtractResult ExtractZipSafely(string zipFilePath, string destinationFolder,
+        bool deleteArchiveAfterExtract, ZipConflictPolicy conflictPolicy, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (string.IsNullOrWhiteSpace(zipFilePath) || !File.Exists(zipFilePath))
         {
             return new ZipExtractResult(false, destinationFolder, 0, [], "ZIP-архив не найден.");
@@ -354,6 +359,7 @@ public sealed class DownloadService : IDownloadService, IDisposable
                 long remainingExpandedBytes = maxExpandedBytes;
                 foreach (ZipArchiveEntry entry in archive.Entries)
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     if (entry.Length < 0 || entry.Length > remainingExpandedBytes)
                         throw new InvalidDataException("Превышен допустимый размер распакованного ZIP (32 ГиБ).");
                     remainingExpandedBytes -= entry.Length;
@@ -365,6 +371,7 @@ public sealed class DownloadService : IDownloadService, IDisposable
                     ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
                 foreach (ZipArchiveEntry entry in archive.Entries)
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     if (string.IsNullOrEmpty(entry.FullName))
                     {
                         continue;
@@ -410,6 +417,7 @@ public sealed class DownloadService : IDownloadService, IDisposable
                 // Second pass: extract validated entries obeying conflict policy
                 foreach (var (entry, _, rawTargetPath, isDirectory) in validated)
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     if (isDirectory)
                     {
                         Directory.CreateDirectory(rawTargetPath);
@@ -439,7 +447,7 @@ public sealed class DownloadService : IDownloadService, IDisposable
                         }
                     }
 
-                    ExtractCheckedEntry(entry, targetPath, overwrite: conflictPolicy == ZipConflictPolicy.Overwrite);
+                    ExtractCheckedEntry(entry, targetPath, overwrite: conflictPolicy == ZipConflictPolicy.Overwrite, cancellationToken);
                     count++;
 
                     if (targetPath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ||
@@ -450,6 +458,7 @@ public sealed class DownloadService : IDownloadService, IDisposable
                 }
             }
 
+            cancellationToken.ThrowIfCancellationRequested();
             if (deleteArchiveAfterExtract)
             {
                 try { File.Delete(zipFilePath); } catch { /* ignore */ }
@@ -465,7 +474,7 @@ public sealed class DownloadService : IDownloadService, IDisposable
         }
     }
 
-    private static void ExtractCheckedEntry(ZipArchiveEntry entry, string target, bool overwrite)
+    private static void ExtractCheckedEntry(ZipArchiveEntry entry, string target, bool overwrite, CancellationToken cancellationToken)
     {
         string temporary = Path.Combine(Path.GetDirectoryName(target)!, $".luma-extract-{Guid.NewGuid():N}.part");
         try
@@ -480,6 +489,7 @@ public sealed class DownloadService : IDownloadService, IDisposable
                 int read;
                 while ((read = source.Read(buffer, 0, buffer.Length)) > 0)
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     length += read;
                     if (length > entry.Length)
                         throw new InvalidDataException($"Объём распакованных данных не совпадает с заявленным: {entry.FullName}");
@@ -499,6 +509,7 @@ public sealed class DownloadService : IDownloadService, IDisposable
             if (length != entry.Length || ~checksum != entry.Crc32)
                 throw new InvalidDataException($"Контрольная сумма или размер файла в ZIP не совпадает: {entry.FullName}");
 
+            cancellationToken.ThrowIfCancellationRequested();
             File.SetLastWriteTime(temporary, entry.LastWriteTime.LocalDateTime);
             File.Move(temporary, target, overwrite);
         }

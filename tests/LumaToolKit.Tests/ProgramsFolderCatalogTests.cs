@@ -54,6 +54,18 @@ public sealed class ProgramsFolderCatalogTests : IDisposable
         Assert.Empty(result);
     }
 
+    [Fact]
+    public void FolderIdentitySurvivesDriveRootChange()
+    {
+        string first = Path.Combine(_programsRoot, "first", "Programs");
+        string second = Path.Combine(_programsRoot, "second", "Programs");
+        Directory.CreateDirectory(Path.Combine(first, "Diagnostics", "Unregistered App", "Portable"));
+        Directory.CreateDirectory(Path.Combine(second, "Diagnostics", "Unregistered App", "Portable"));
+        var a = Assert.Single(ProgramsFolderCatalog.DiscoverUnregisteredFolders(first, [], p => p, p => p));
+        var b = Assert.Single(ProgramsFolderCatalog.DiscoverUnregisteredFolders(second, [], p => p, p => p));
+        Assert.Equal(a.Id, b.Id);
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_programsRoot)) Directory.Delete(_programsRoot, recursive: true);

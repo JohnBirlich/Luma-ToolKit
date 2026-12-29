@@ -48,7 +48,9 @@ public partial class CatalogPage : UserControl
         string key = _subscribedVm.SelectedCategoryKey;
         if (string.IsNullOrWhiteSpace(key) || string.Equals(key, "All", StringComparison.OrdinalIgnoreCase))
         {
-            CatalogScrollViewer.ScrollToTop();
+            CategoryGroupsControl.ApplyTemplate();
+            if (CategoryGroupsControl.Template.FindName("CatalogScrollViewer", CategoryGroupsControl) is ScrollViewer scroll)
+                scroll.ScrollToTop();
             return;
         }
 
@@ -56,6 +58,14 @@ public partial class CatalogPage : UserControl
         if (FindGroupContainer(CategoryGroupsControl, key) is FrameworkElement target)
         {
             target.BringIntoView();
+        }
+        else
+        {
+            // The selected category filter reduces the items to its group. Its virtual
+            // container may not exist yet, so reset the single scrolling surface.
+            CategoryGroupsControl.ApplyTemplate();
+            if (CategoryGroupsControl.Template.FindName("CatalogScrollViewer", CategoryGroupsControl) is ScrollViewer scroll)
+                scroll.ScrollToTop();
         }
     }
 

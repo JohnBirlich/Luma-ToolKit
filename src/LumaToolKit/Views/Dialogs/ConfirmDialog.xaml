@@ -53,6 +53,7 @@
             </Grid>
 
             <!-- Body -->
+            <ScrollViewer x:Name="BodyScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
             <StackPanel Margin="20,10,20,18">
                 <Grid>
                     <Grid.ColumnDefinitions>
@@ -99,26 +100,33 @@
                     </StackPanel>
                 </Grid>
             </StackPanel>
+            </ScrollViewer>
 
             <!-- Footer Buttons -->
             <Border Background="{DynamicResource BrushBgDeep}"
                     BorderBrush="{DynamicResource BrushBorderSubtle}"
                     BorderThickness="0,1,0,0"
                     Padding="20,13">
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <WrapPanel Orientation="Horizontal" HorizontalAlignment="Right">
                     <Button x:Name="CancelButton"
                             Content="Отмена"
                             Style="{StaticResource SecondaryButtonStyle}"
                             MinWidth="96"
                             Margin="0,0,10,0"
                             Click="OnCancelClick" />
+                    <Button x:Name="ReuseButton" Content="Открыть копию"
+                            Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,10,0"
+                            Visibility="Collapsed" Click="OnReuseClick" />
+                    <Button x:Name="AlternateButton" Content="С USB"
+                            Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,10,0"
+                            Visibility="Collapsed" Click="OnAlternateClick" />
                     <Button x:Name="ConfirmButton"
                             Content="Подтвердить"
                             Style="{StaticResource PrimaryButtonStyle}"
                             MinWidth="126"
                             IsDefault="True"
                             Click="OnConfirmClick" />
-                </StackPanel>
+                </WrapPanel>
             </Border>
         </StackPanel>
     </Border>

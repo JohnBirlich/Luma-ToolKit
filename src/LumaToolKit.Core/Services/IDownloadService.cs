@@ -26,4 +26,13 @@ public interface IDownloadService
         string destinationFolder,
         bool deleteArchiveAfterExtract = false,
         ZipConflictPolicy conflictPolicy = ZipConflictPolicy.Overwrite);
+
+    ZipExtractResult ExtractZipSafely(string zipFilePath, string destinationFolder,
+        bool deleteArchiveAfterExtract, ZipConflictPolicy conflictPolicy, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ZipExtractResult result = ExtractZipSafely(zipFilePath, destinationFolder, deleteArchiveAfterExtract, conflictPolicy);
+        cancellationToken.ThrowIfCancellationRequested();
+        return result;
+    }
 }
