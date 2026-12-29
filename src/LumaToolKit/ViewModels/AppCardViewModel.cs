@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Media;
@@ -530,8 +531,9 @@ public sealed class AppCardViewModel : ObservableObject
         OnPropertyChanged(nameof(HasVersionInfo));
     }
 
-    public async Task LoadIconAsync(IIconExtractorService iconExtractor, CancellationToken cancellationToken)
+    public async Task<(long ReadMs, long DispatchMs)> LoadIconAsync(IIconExtractorService iconExtractor, CancellationToken cancellationToken)
     {
+        var stopwatch = Stopwatch.StartNew();
         long revision = _snapshotRevision;
         var iconSources = AppIconCandidates.GetPaths(_snapshot);
         ImageSource? extracted = null;
@@ -543,13 +545,17 @@ public sealed class AppCardViewModel : ObservableObject
             if (extracted is not null) break;
         }
 
-        if (cancellationToken.IsCancellationRequested) return;
+        long readMs = stopwatch.ElapsedMilliseconds;
+        if (cancellationToken.IsCancellationRequested) return (readMs, 0);
         var dispatcher = Application.Current?.Dispatcher;
-        if (dispatcher is null || dispatcher.HasShutdownStarted) return;
+        if (dispatcher is null || dispatcher.HasShutdownStarted) return (readMs, 0);
+        // This is a tiny binding update, not background I/O. Background-priority
+        // publication can starve behind input/render and leave a placeholder visible.
         await dispatcher.InvokeAsync(() =>
         {
             if (!cancellationToken.IsCancellationRequested && revision == _snapshotRevision)
                 Icon = extracted;
-        }, System.Windows.Threading.DispatcherPriority.Background);
+        }, System.Windows.Threading.DispatcherPriority.DataBind);
+        return (readMs, stopwatch.ElapsedMilliseconds - readMs);
     }
 }

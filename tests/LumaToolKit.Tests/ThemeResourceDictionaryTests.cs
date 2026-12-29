@@ -87,6 +87,25 @@ public sealed class ThemeResourceDictionaryTests
     }
 
     [Fact]
+    public void IconPublicationDoesNotWaitForIdleDispatcherPriority()
+    {
+        string card = File.ReadAllText(Path.Combine(RepoRoot, "src", "LumaToolKit", "ViewModels", "AppCardViewModel.cs"));
+        int begin = card.IndexOf("public async Task<(long ReadMs, long DispatchMs)> LoadIconAsync", StringComparison.Ordinal);
+        Assert.True(begin >= 0);
+        string icon = card[begin..];
+        Assert.Contains("DispatcherPriority.DataBind", icon, StringComparison.Ordinal);
+        Assert.DoesNotContain("DispatcherPriority.Background", icon, StringComparison.Ordinal);
+        string scheduler = File.ReadAllText(Path.Combine(RepoRoot, "src", "LumaToolKit", "ViewModels", "MainViewModel.CatalogRefresh.cs"));
+        int start = scheduler.IndexOf("private async Task LoadIconsAsync", StringComparison.Ordinal);
+        int end = scheduler.IndexOf("private void CancelDeferredCardLoading", StringComparison.Ordinal);
+        Assert.True(start >= 0 && end > start);
+        string workers = scheduler[start..end];
+        Assert.DoesNotContain("Dispatcher.Yield(DispatcherPriority.Background)", workers, StringComparison.Ordinal);
+        Assert.Contains("await Task.Delay(1)", workers, StringComparison.Ordinal);
+        Assert.Contains("Icon loading stages:", workers, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void LocalLaunch_NoMandatoryAuthorizationAndManifestUsesPerProcessElevation()
     {
         string mainViewModel = File.ReadAllText(Path.Combine(RepoRoot, "src", "LumaToolKit", "ViewModels", "MainViewModel.cs"));
