@@ -138,6 +138,21 @@ public sealed class UsbCatalogDiagnosticsTests : IDisposable
     }
 
     [Fact]
+    public void OfficeServicePackAndUninstallerAreNotPrimaryInstallerCandidates()
+    {
+        var office = Entry("office-pro-plus", "Productivity/Office Pro Plus 2007/Installer/setup.exe", ProgramType.Package);
+        string sp = Put("Programs/Productivity/Office Pro Plus 2007/Installer/office2007sp3-kb2526086-fullfile-en-us.exe");
+        Put("Programs/Productivity/Office Pro Plus 2007/Installer/unins000.exe");
+        var diagnostics = new UsbCatalogDiagnostics(Paths);
+        var row = Assert.Single(diagnostics.Scan([office], false).Matches);
+        Assert.Equal(UsbMatchState.Missing, row.State);
+        Assert.Empty(row.Candidates);
+        Assert.NotNull(row.Notice);
+        var file = new FileInfo(sp);
+        Assert.False(diagnostics.TryCreateBinding(office, new(sp, file.Name, file.Length, file.LastWriteTimeUtc), out _));
+    }
+
+    [Fact]
     public void LinkedSubtreeIsNotScannedOrOfferedForBinding()
     {
         if (OperatingSystem.IsWindows()) return; // Windows CI may not grant symbolic-link creation.

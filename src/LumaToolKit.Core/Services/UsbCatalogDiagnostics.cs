@@ -6,7 +6,7 @@ namespace LumaToolKit.Core.Services;
 public enum UsbMatchState { Exact, Resolved, NeedsSelection, Missing, OutsideLibrary, System }
 public sealed record UsbFileCandidate(string FullPath, string RelativePath, long Bytes, DateTime ModifiedUtc);
 public sealed record UsbMatchRow(string Id, string Name, string Configured, string? Resolved, UsbMatchState State,
-    IReadOnlyList<UsbFileCandidate> Candidates, bool CanBind)
+    IReadOnlyList<UsbFileCandidate> Candidates, bool CanBind, string? Notice = null)
 {
     public string StateLabel => State switch
     {
@@ -135,7 +135,10 @@ public sealed class UsbCatalogDiagnostics
             UsbMatchState state = resolved is not null ? (Paths.Equals(literal, resolved) ? UsbMatchState.Exact : UsbMatchState.Resolved)
                 : candidates.Length > 0 ? UsbMatchState.NeedsSelection : UsbMatchState.Missing;
             bool canBind = state == UsbMatchState.NeedsSelection && !IsDerived(entry) && string.IsNullOrWhiteSpace(entry.Sha256) && !incompleteApps.Contains(app);
-            matches.Add(new(entry.Id, entry.Name, configured, resolved, state, candidates, canBind));
+            string? notice = entry.Id.Equals("office-pro-plus", StringComparison.OrdinalIgnoreCase) &&
+                filesByApp[app].Any(f => IsOfficeUpdate(f.FullPath))
+                ? "Пакет обновления Office/SP/KB не является полным установщиком Office; он исключён из кандидатов." : null;
+            matches.Add(new(entry.Id, entry.Name, configured, resolved, state, candidates, canBind, notice));
         }
         var duplicates = new List<UsbDuplicateGroup>();
         if (compareContent)
@@ -221,6 +224,10 @@ public sealed class UsbCatalogDiagnostics
     {
         string? app = AppFolder(root, literal);
         if (app is null || !Paths.Equals(app, AppFolder(root, candidate)) || !Executables.Contains(Path.GetExtension(candidate))) return false;
+        if (entry.Id.Equals("office-pro-plus", StringComparison.OrdinalIgnoreCase) && IsOfficeUpdate(candidate)) return false;
+        string stem = Path.GetFileNameWithoutExtension(candidate);
+        if (stem.Equals("uninstall", StringComparison.OrdinalIgnoreCase) || stem.Equals("uninst", StringComparison.OrdinalIgnoreCase) ||
+            System.Text.RegularExpressions.Regex.IsMatch(stem, @"^unins\d+$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)) return false;
         var parts = RelativeParts(app, candidate);
         if (parts is null || parts.Length == 0) return false;
         var expected = RelativeParts(app, literal) ?? [];
@@ -231,6 +238,10 @@ public sealed class UsbCatalogDiagnostics
         return expected.Length == 1 && Executables.Contains(Path.GetExtension(literal))
             ? parts.Length == 1 : parts.Length == 1 || (parts.Length == 2 && Paths.Equals(parts[0], leaf));
     }
+    private static bool IsOfficeUpdate(string path) => System.Text.RegularExpressions.Regex.IsMatch(
+        Path.GetFileNameWithoutExtension(path), @"(^office.*(?:sp\d+|[-_]kb\d+)|^kb\d+)",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
     private static bool StillSameFile(UsbFileCandidate f)
     {
         try

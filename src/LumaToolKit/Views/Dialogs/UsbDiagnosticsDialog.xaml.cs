@@ -88,6 +88,7 @@ public partial class UsbDiagnosticsDialog : Window
         if (Candidates is null || SelectedDetails is null) return;
         var row = Matches.SelectedItem as UsbMatchRow;
         SelectedDetails.Text = row is null ? string.Empty : $"Фактический путь: {row.Resolved ?? "не найден"}\nКандидатов: {row.Candidates.Count}. " + (row.CanBind ? "Выберите файл вручную." : "Изменение не требуется или недоступно в этом режиме.");
+        if (!string.IsNullOrWhiteSpace(row?.Notice)) SelectedDetails.Text += "\n" + row.Notice;
         Candidates.ItemsSource = row?.Candidates;
         Candidates.SelectedIndex = -1;
         UpdateBind();
