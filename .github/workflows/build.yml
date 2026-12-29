@@ -119,7 +119,7 @@ jobs:
       - name: Verify Defaults/ and usb-template/ JSON & README sync
         shell: pwsh
         run: |
-          $files = @("apps.json", "profiles.json", "sources.json", "README.txt")
+          $files = @("apps.json", "profiles.json", "sources.json", "README.txt", "README.en.txt")
           foreach ($f in $files) {
             $a = (Get-FileHash "src/LumaToolKit/Defaults/$f" -Algorithm SHA256).Hash
             $b = (Get-FileHash "usb-template/PortableLauncher/$f" -Algorithm SHA256).Hash
@@ -232,12 +232,13 @@ jobs:
           New-Item -ItemType Directory -Force -Path $portableDir | Out-Null
           New-Item -ItemType Directory -Force -Path (Join-Path $portableDir "Data") | Out-Null
 
-          # Portable release contains ONLY PortableLauncher\{LICENSE,README.txt,Luma-ToolKit.exe,apps.json,profiles.json,sources.json,Data\}
+          # Portable release contains ONLY PortableLauncher\{LICENSE,README.txt,README.en.txt,Luma-ToolKit.exe,apps.json,profiles.json,sources.json,Data\}
           Copy-Item -Path "dist\PortableLauncher\Luma-ToolKit.exe" -Destination (Join-Path $portableDir "Luma-ToolKit.exe") -Force
           Copy-Item -Path "dist\PortableLauncher\apps.json" -Destination (Join-Path $portableDir "apps.json") -Force
           Copy-Item -Path "dist\PortableLauncher\profiles.json" -Destination (Join-Path $portableDir "profiles.json") -Force
           Copy-Item -Path "dist\PortableLauncher\sources.json" -Destination (Join-Path $portableDir "sources.json") -Force
           Copy-Item -Path "dist\PortableLauncher\README.txt" -Destination (Join-Path $portableDir "README.txt") -Force
+          Copy-Item -Path "dist\PortableLauncher\README.en.txt" -Destination (Join-Path $portableDir "README.en.txt") -Force
           Copy-Item -Path "LICENSE" -Destination (Join-Path $portableDir "LICENSE") -Force
 
           # Build versioned ZIP archive (derived from Directory.Build.props / release tag)
@@ -245,6 +246,21 @@ jobs:
           $zipPath = "dist\$zipName"
           if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
           Compress-Archive -Path "$pkgDir\*" -DestinationPath $zipPath -CompressionLevel Optimal
+
+          # Confirm both language guides are present and byte-identical in the ZIP.
+          $archive = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $zipPath).Path)
+          try {
+            foreach ($readme in @("README.txt", "README.en.txt")) {
+              $entry = @($archive.Entries | Where-Object { $_.FullName.Replace('\', '/') -eq "PortableLauncher/$readme" })
+              if ($entry.Count -ne 1) { throw "Portable ZIP missing or duplicating $readme" }
+              $stream = $entry[0].Open()
+              try { $actual = (Get-FileHash -InputStream $stream -Algorithm SHA256).Hash }
+              finally { $stream.Dispose() }
+              $expected = (Get-FileHash (Join-Path $portableDir $readme) -Algorithm SHA256).Hash
+              if ($actual -ne $expected) { throw "Portable ZIP README mismatch: $readme" }
+              Write-Host "Verified portable ZIP: $readme"
+            }
+          } finally { $archive.Dispose() }
 
           # Standalone versioned EXE for direct download convenience
           $exeName = "Luma-ToolKit-$versionTag.exe"

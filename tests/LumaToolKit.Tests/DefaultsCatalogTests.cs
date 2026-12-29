@@ -121,7 +121,7 @@ public sealed class DefaultsCatalogTests
     [Fact]
     public void DefaultConfigs_AreByteIdenticalWithUsbTemplate()
     {
-        foreach (string file in new[] { "apps.json", "profiles.json", "sources.json", "README.txt" })
+        foreach (string file in new[] { "apps.json", "profiles.json", "sources.json", "README.txt", "README.en.txt" })
         {
             string a = Path.Combine(RepoRoot, "src", "LumaToolKit", "Defaults", file);
             string b = Path.Combine(RepoRoot, "usb-template", "PortableLauncher", file);
@@ -353,10 +353,13 @@ public sealed class DefaultsCatalogTests
         string[] docFiles =
         [
             "README.md",
+            "README.en.md",
             Path.Combine("docs", "ARCHITECTURE.md"),
             Path.Combine("docs", "ADD_CUSTOM_APPS.md"),
             Path.Combine("src", "LumaToolKit", "Defaults", "README.txt"),
             Path.Combine("usb-template", "PortableLauncher", "README.txt"),
+            Path.Combine("src", "LumaToolKit", "Defaults", "README.en.txt"),
+            Path.Combine("usb-template", "PortableLauncher", "README.en.txt"),
             Path.Combine("usb-template", "Programs", "HOW_TO_ADD_APPS.txt")
         ];
 
@@ -383,7 +386,7 @@ public sealed class DefaultsCatalogTests
         }
 
         // Byte-sync check between Defaults/ and usb-template/PortableLauncher/
-        foreach (string f in new[] { "apps.json", "profiles.json", "sources.json", "README.txt" })
+        foreach (string f in new[] { "apps.json", "profiles.json", "sources.json", "README.txt", "README.en.txt" })
         {
             byte[] a = File.ReadAllBytes(Path.Combine(RepoRoot, "src", "LumaToolKit", "Defaults", f));
             byte[] b = File.ReadAllBytes(Path.Combine(RepoRoot, "usb-template", "PortableLauncher", f));

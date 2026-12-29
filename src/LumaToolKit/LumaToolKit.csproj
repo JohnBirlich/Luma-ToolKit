@@ -44,6 +44,7 @@
     <None Remove="Defaults\profiles.json" />
     <None Remove="Defaults\sources.json" />
     <None Remove="Defaults\README.txt" />
+    <None Remove="Defaults\README.en.txt" />
     <None Remove="Defaults\Win10Tweaker.cmd" />
     <!-- Default template files copied next to Luma-ToolKit.exe on build/publish without bundling inside single-file -->
     <Content Include="Defaults\apps.json" Link="apps.json">
@@ -66,6 +67,12 @@
     </Content>
     <Content Include="Defaults\README.txt" Link="README.txt">
       <TargetPath>README.txt</TargetPath>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+    </Content>
+    <Content Include="Defaults\README.en.txt" Link="README.en.txt">
+      <TargetPath>README.en.txt</TargetPath>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
       <ExcludeFromSingleFile>true</ExcludeFromSingleFile>

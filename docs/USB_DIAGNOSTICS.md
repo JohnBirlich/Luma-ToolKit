@@ -1,4 +1,4 @@
-# USB catalog diagnostics (preview)
+# USB catalog diagnostics
 
 Open **Диагностика USB** in the sidebar. It inspects the active `Programs` tree without invoking installers or creating folders. The initial scan reports literal and resolved primary paths, missing entries, scoped executable candidates, empty application/variant folders and same-name app folders. Internal resource folders, such as Victoria's language directories, are not treated as missing programs.
 
