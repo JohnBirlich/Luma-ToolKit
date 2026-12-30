@@ -1,4 +1,4 @@
-Luma-ToolKit v3.7.0 — Portable Launcher & Install Manager
+Luma-ToolKit v3.7.1 — Portable Launcher & Install Manager
 ========================================================
 Windows 10/11 x64 | .NET 10 self-contained | Ventoy-compatible USB layout
 
@@ -17,14 +17,15 @@ USB detection is read-only; create/repair folders explicitly on the
 selected storage root. Keep original vendor and versioned filenames.
 
 USB DIAGNOSTICS (new in 3.6.3)
-Open "Диагностика USB" in the sidebar. The quick scan lists configured
+Open "USB diagnostics" in the sidebar. The quick scan lists configured
 and resolved paths, missing entries, scoped candidates, empty app/variant
 folders and same-name folders. Search by program or path, or select
-"Только проблемы" (issues only). Select a row to compare both paths.
-Use "Сравнить содержимое (SHA-256)" for an optional, cancellable comparison
+"Issues only". Select a row to compare both paths.
+Use "Compare content (SHA-256)" for an optional, cancellable comparison
 of nonempty same-size files. Matching bytes do not prove app identity:
-LDPlayer 9 and 14 remain separate entries. Internal resource folders
-are not treated as missing applications.
+LDPlayer 9 and 14 retain distinct version identities. If multiple eligible
+installers are present, choose the desired version in the install dialog.
+Internal resource folders are not treated as missing applications.
 For a missing registered primary file, choose a candidate from the same
 application and variant, then explicitly confirm the config-only change.
 Old launch arguments, working directory and silent flags are reset.
@@ -33,7 +34,11 @@ No file is launched, renamed, moved or deleted by diagnostics.
 APP ICONS (3.6.4)
 Icons load in the background from suitable EXE and MSI resources.
 A default placeholder is shown when no product icon is available.
-Reading icons does not run or install applications.
+Reading icons does not run or install applications. The Luma application
+icon is verified against all nine source ICO frames before release.
+Theme changes retain product icons. Missing files, manual selection and
+update-only packages are distinct states. 3DMark 11 and Cinebench are no
+longer bundled catalog entries; existing files are preserved.
 
 SECURITY
 Existing local files are not subjected to mandatory hash/signature checks;

@@ -14,14 +14,19 @@ Luma-ToolKit is a portable Windows 10/11 x64 launcher and installation manager b
 
 ## Highlights
 
-**New in 3.7.0:** adaptive live system dashboard, optional hardware sensors, expanded Tweaker, more precise installer matching and version selection, responsive grids and bilingual interface. [Release notes](docs/RELEASE_NOTES_v3.7.0.md).
+**Since 3.7.0:** adaptive live system dashboard, optional hardware sensors, expanded Tweaker, more precise installer matching and version selection, responsive grids and bilingual interface. [Release notes](docs/RELEASE_NOTES_v3.7.0.md).
+
+**Current release 3.7.1:** consistent Luma branding, verified executable icon resources and refreshed bilingual documentation. [Release notes](docs/RELEASE_NOTES_v3.7.1.md).
 
 - Catalog with categories, search, filters, profiles and automatic discovery of existing program folders.
 - Source management, confirmed downloads, sequential installation queue and operation history.
 - Read-only USB detection and explicit structure creation/repair on the selected root.
 - Scoped executable resolution, asynchronous catalog loading and deferred version/icon metadata.
 - USB diagnostics: quick inventory, optional SHA-256 comparison, manual matching, search and issues-only filtering.
-- Windows Tweaker, Visual C++ runtimes, script browser, logs, backups and theming.
+- Windows Tweaker with reversible changes, seven read-only diagnostic scripts, Visual C++ runtimes, logs, backups and theming.
+- Real-time hardware dashboard with Windows CPU utility counters, adapter-specific GPU data, RAM, storage and network metrics; optional separately installed PawnIO support and explicit unavailable readings.
+- Application and sidebar branding, consistent icon refresh across themes, responsive card grids, and Russian/English localization.
+- Missing installers and manual selection are distinct states; an Office update-only package is not a full installer. 3DMark 11 and Cinebench are no longer stock entries; existing files are preserved.
 
 ## Start and update
 
@@ -47,7 +52,7 @@ Use only the required Installer, Portable or Package variants; some portable pro
 
 ## USB diagnostics (3.6.3)
 
-Open **Диагностика USB** in the sidebar. Inspect literal and resolved paths, missing files, matching candidates, empty app/variant folders and same-name folders. Search by application or path and enable the issues-only filter. Optional cancellable SHA-256 comparison checks nonempty files with matching sizes; identical bytes do not imply interchangeable applications. LDPlayer 9 and 14 remain separate cards. Internal resource folders are excluded from empty-app reporting.
+Open **USB diagnostics** in the sidebar. Inspect literal and resolved paths, missing files, matching candidates, empty app/variant folders and same-name folders. Search by application or path and enable the issues-only filter. Optional cancellable SHA-256 comparison checks nonempty files with matching sizes; identical bytes do not imply interchangeable applications. LDPlayer 9 and 14 retain distinct version identities; a card with multiple eligible installers opens a compact version picker. Internal resource folders are excluded from empty-app reporting.
 
 A missing registered primary file can be manually bound to a scoped candidate after explicit confirmation. The launcher revalidates the file, scope and storage identity before saving. Previous arguments, working directory and silent flags are reset. No diagnostic operation launches, renames, moves or deletes files. Hash-pinned and discovered-only cards use the regular catalog editor for deliberate edits. See [USB diagnostics](docs/USB_DIAGNOSTICS.md).
 
@@ -68,10 +73,11 @@ dotnet test tests/LumaToolKit.Tests/LumaToolKit.Tests.csproj -c Release
 .\scripts\publish.ps1
 ```
 
-GitHub Actions runs Windows Release build, xUnit, configuration parity, fallback Tweaker tests, WPF startup smoke and packaging with SHA-256. CI startup does not substitute for physical USB or visual UI testing.
+GitHub Actions runs Windows Release build, xUnit, configuration parity, fallback Tweaker tests, exact executable icon-resource verification, WPF startup smoke and packaging with SHA-256. CI startup does not substitute for physical USB or visual UI testing.
 
 ## Documentation and license
 
+- [Release notes v3.7.1](docs/RELEASE_NOTES_v3.7.1.md)
 - [Release notes v3.7.0](docs/RELEASE_NOTES_v3.7.0.md)
 - [Release notes v3.6.4](docs/RELEASE_NOTES_v3.6.4.md)
 - [Release notes v3.6.3](docs/RELEASE_NOTES_v3.6.3.md)
