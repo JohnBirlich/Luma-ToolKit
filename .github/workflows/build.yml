@@ -199,6 +199,22 @@ jobs:
               Start-Sleep -Milliseconds 500
             }
             if (-not $catalogReady) { throw "Asynchronous catalogue did not report readiness within 35 seconds." }
+            # The dashboard is part of the default Overview; confirm that the actual
+            # published app delivered live samples, not merely that the XAML loaded.
+            $dashboardDeadline = [DateTime]::UtcNow.AddSeconds(15)
+            $dashboard = $null
+            while ([DateTime]::UtcNow -lt $dashboardDeadline) {
+              $process.Refresh()
+              if ($process.HasExited) { throw "Application exited while sampling system dashboard." }
+              $dashboard = Get-ChildItem $logs -Filter "launcher-*.log" -ErrorAction SilentlyContinue |
+                Select-String -Pattern "Dashboard pulse: [0-9]+ samples; mean" | Select-Object -Last 1
+              if ($null -ne $dashboard) { break }
+              Start-Sleep -Milliseconds 500
+            }
+            if ($null -eq $dashboard) { throw "Live dashboard failed to report ten samples." }
+            $dashboard.Line | Add-Content -Path $tracePath -Encoding UTF8
+            Write-Host $dashboard.Line
+
 
           }
           catch {

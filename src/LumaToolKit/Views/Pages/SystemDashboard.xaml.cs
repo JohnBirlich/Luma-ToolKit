@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
@@ -21,6 +22,9 @@ public partial class SystemDashboard : UserControl
     private DashboardStorage? _storage;
     private DateTimeOffset _nextStorage;
     private DateTimeOffset _nextTweaks;
+    private long _firstSampleTick;
+    private int _completedSamples;
+    private bool _pulseReported;
 
     public SystemDashboard()
     {
@@ -65,6 +69,8 @@ public partial class SystemDashboard : UserControl
         if (_timer.IsEnabled) return;
         _sampler = new SystemDashboardSampler();
         _live = null;
+        _firstSampleTick = 0;
+        _completedSamples = 0;
         _nextStorage = DateTimeOffset.MinValue;
         _nextTweaks = DateTimeOffset.MinValue;
         _timer.Start();
@@ -102,7 +108,18 @@ public partial class SystemDashboard : UserControl
             if (completedLive.IsCompletedSuccessfully)
             {
                 var result = completedLive.Result;
-                if (result.Generation == _generation) _live = result.Sample;
+                if (result.Generation == _generation)
+                {
+                    _live = result.Sample;
+                    if (++_completedSamples == 1) _firstSampleTick = Stopwatch.GetTimestamp();
+                    if (!_pulseReported && _completedSamples >= 10 && inventoryTask.IsCompleted && DataContext is MainViewModel pulseVm)
+                    {
+                        _pulseReported = true;
+                        double interval = Stopwatch.GetElapsedTime(_firstSampleTick).TotalMilliseconds / (_completedSamples - 1);
+                        pulseVm.ReportDashboardPulse(_completedSamples, interval, _live.Cpu.HasValue,
+                            _live.TotalRam.HasValue, inventory is not null);
+                    }
+                }
             }
             else { _ = completedLive.Exception; _live = null; }
             _pendingLive = null;
