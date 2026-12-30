@@ -692,6 +692,16 @@ public sealed class InstallationQueueService : IInstallationQueueService
     private string? ResolveExecutable(InstallQueueItem item, ProgramType requestedType, out bool ambiguous)
     {
         ambiguous = false;
+        if (item.SelectedVersionFile is { } selected)
+        {
+            if (item.VersionSelectionInvalidated || requestedType != ProgramType.Installer ||
+                !PathsEqual(item.OverrideExecutableRelativePath, selected.FullPath) ||
+                !PathsEqual(_paths.TryResolvePath(item.Entry.EffectiveExecutablePath), selected.FullPath) ||
+                !MatchesRequestedStorage(selected.FullPath, requestedType) ||
+                !UsbCatalogDiagnostics.IsCurrentVersionFile(selected)) return null;
+            ApplyVariantMetadataForResolvedPath(item, selected.FullPath, requestedType);
+            return selected.FullPath;
+        }
         var variants = item.Entry.GetEffectiveVariants();
         var matching = variants.Where(v => v.ParsedProgramType == requestedType).ToArray();
         if (!string.IsNullOrWhiteSpace(item.OverrideExecutableRelativePath))

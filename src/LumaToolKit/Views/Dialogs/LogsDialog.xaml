@@ -109,7 +109,7 @@
                               ToolTip="Выбор ежедневного файла журнала" />
 
                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
-                        <Button Content="{Binding TotalCount, StringFormat='Все ({0})'}"
+                        <Button Content="{Binding TotalCount, Converter={StaticResource LocalizedFormatConverter}, ConverterParameter='Все ({0})'}"
                                 Command="{Binding SetLevelFilterCommand}" CommandParameter="All">
                             <Button.Style>
                                 <Style TargetType="Button" BasedOn="{StaticResource LevelPillButtonStyle}">
@@ -123,7 +123,7 @@
                                 </Style>
                             </Button.Style>
                         </Button>
-                        <Button Content="{Binding ErrorCount, StringFormat='Ошибки ({0})'}"
+                        <Button Content="{Binding ErrorCount, Converter={StaticResource LocalizedFormatConverter}, ConverterParameter='Ошибки ({0})'}"
                                 Command="{Binding SetLevelFilterCommand}" CommandParameter="Error">
                             <Button.Style>
                                 <Style TargetType="Button" BasedOn="{StaticResource LevelPillButtonStyle}">
@@ -137,7 +137,7 @@
                                 </Style>
                             </Button.Style>
                         </Button>
-                        <Button Content="{Binding WarningCount, StringFormat='Предупр. ({0})'}"
+                        <Button Content="{Binding WarningCount, Converter={StaticResource LocalizedFormatConverter}, ConverterParameter='Предупр. ({0})'}"
                                 Command="{Binding SetLevelFilterCommand}" CommandParameter="Warning">
                             <Button.Style>
                                 <Style TargetType="Button" BasedOn="{StaticResource LevelPillButtonStyle}">

@@ -8,11 +8,15 @@
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="Themes/Colors.xaml" />
                 <ResourceDictionary Source="Themes/Icons.xaml" />
+                <ResourceDictionary Source="Themes/SidebarIcons.xaml" />
                 <ResourceDictionary Source="Themes/ScrollBar.xaml" />
                 <ResourceDictionary Source="Themes/Controls.xaml" />
             </ResourceDictionary.MergedDictionaries>
 
             <!-- Value Converters -->
+            <converters:LocalizedTextConverter x:Key="LocalizedTextConverter" />
+            <converters:LocalizedFormatConverter x:Key="LocalizedFormatConverter" />
+            <converters:ResponsiveCardWidthConverter x:Key="ResponsiveCardWidthConverter" />
             <converters:BoolToVisibilityConverter x:Key="BoolToVisibilityConverter" />
             <converters:NullToVisibilityConverter x:Key="NullToVisibilityConverter" />
             <converters:StringToVisibilityConverter x:Key="StringToVisibilityConverter" />
@@ -20,6 +24,7 @@
             <converters:InverseBoolConverter x:Key="InverseBoolConverter" />
             <converters:HexToBrushConverter x:Key="HexToBrushConverter" />
             <converters:ResourceKeyToGeometryConverter x:Key="ResourceKeyToGeometryConverter" />
+            <converters:SidebarCategoryIconConverter x:Key="SidebarCategoryIconConverter" />
             <converters:EqualsToBoolConverter x:Key="EqualsToBoolConverter" />
             <converters:EqualsToVisibilityConverter x:Key="EqualsToVisibilityConverter" />
         </ResourceDictionary>

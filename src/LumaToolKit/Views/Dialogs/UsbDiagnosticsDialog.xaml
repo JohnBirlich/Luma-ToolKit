@@ -77,7 +77,7 @@
                             <ListBox.ItemTemplate><DataTemplate>
                                 <Grid Margin="6,4"><Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="1.4*"/><ColumnDefinition Width="3*"/></Grid.ColumnDefinitions>
                                     <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
-                                    <TextBlock Grid.Column="1" Text="{Binding StateLabel}" Margin="6,0" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Grid.Column="1" Text="{Binding StateLabel, Converter={StaticResource LocalizedTextConverter}}" Margin="6,0" TextTrimming="CharacterEllipsis"/>
                                     <TextBlock Grid.Column="2" Text="{Binding Configured}" ToolTip="{Binding Configured}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource BrushTextMuted}"/>
                                 </Grid>
                             </DataTemplate></ListBox.ItemTemplate>

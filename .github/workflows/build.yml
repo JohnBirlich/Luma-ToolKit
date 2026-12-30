@@ -116,6 +116,17 @@ jobs:
         shell: pwsh
         run: .\scripts\Test-FallbackTweaker.ps1
 
+      - name: Parse bundled read-only diagnostic scripts (never execute)
+        shell: pwsh
+        run: |
+          $files = @(Get-ChildItem -LiteralPath 'src/LumaToolKit.Core/Defaults/Diagnostics' -Filter '*.ps1' -File)
+          if ($files.Count -ne 7) { throw 'Diagnostic script catalog incomplete' }
+          foreach ($file in $files) {
+            $tokens = $null; $errors = $null
+            $null = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$errors)
+            if ($errors.Count -gt 0) { throw "Syntax error in $($file.Name): $errors" }
+          }
+
       - name: Verify Defaults/ and usb-template/ JSON & README sync
         shell: pwsh
         run: |
@@ -188,6 +199,22 @@ jobs:
               Start-Sleep -Milliseconds 500
             }
             if (-not $catalogReady) { throw "Asynchronous catalogue did not report readiness within 35 seconds." }
+            # The dashboard is part of the default Overview; confirm that the actual
+            # published app delivered live samples, not merely that the XAML loaded.
+            $dashboardDeadline = [DateTime]::UtcNow.AddSeconds(15)
+            $dashboard = $null
+            while ([DateTime]::UtcNow -lt $dashboardDeadline) {
+              $process.Refresh()
+              if ($process.HasExited) { throw "Application exited while sampling system dashboard." }
+              $dashboard = Get-ChildItem $logs -Filter "launcher-*.log" -ErrorAction SilentlyContinue |
+                Select-String -Pattern "Dashboard pulse: [0-9]+ samples; mean" | Select-Object -Last 1
+              if ($null -ne $dashboard) { break }
+              Start-Sleep -Milliseconds 500
+            }
+            if ($null -eq $dashboard) { throw "Live dashboard failed to report ten samples." }
+            $dashboard.Line | Add-Content -Path $tracePath -Encoding UTF8
+            Write-Host $dashboard.Line
+
 
           }
           catch {
@@ -232,7 +259,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path $portableDir | Out-Null
           New-Item -ItemType Directory -Force -Path (Join-Path $portableDir "Data") | Out-Null
 
-          # Portable release contains ONLY PortableLauncher\{LICENSE,README.txt,README.en.txt,Luma-ToolKit.exe,apps.json,profiles.json,sources.json,Data\}
+          # Portable release contains ONLY PortableLauncher\{LICENSE,THIRD_PARTY_NOTICES.txt,README.txt,README.en.txt,Luma-ToolKit.exe,apps.json,profiles.json,sources.json,Data\}
           Copy-Item -Path "dist\PortableLauncher\Luma-ToolKit.exe" -Destination (Join-Path $portableDir "Luma-ToolKit.exe") -Force
           Copy-Item -Path "dist\PortableLauncher\apps.json" -Destination (Join-Path $portableDir "apps.json") -Force
           Copy-Item -Path "dist\PortableLauncher\profiles.json" -Destination (Join-Path $portableDir "profiles.json") -Force
@@ -240,6 +267,7 @@ jobs:
           Copy-Item -Path "dist\PortableLauncher\README.txt" -Destination (Join-Path $portableDir "README.txt") -Force
           Copy-Item -Path "dist\PortableLauncher\README.en.txt" -Destination (Join-Path $portableDir "README.en.txt") -Force
           Copy-Item -Path "LICENSE" -Destination (Join-Path $portableDir "LICENSE") -Force
+          Copy-Item -Path "THIRD_PARTY_NOTICES.txt" -Destination (Join-Path $portableDir "THIRD_PARTY_NOTICES.txt") -Force
 
           # Build versioned ZIP archive (derived from Directory.Build.props / release tag)
           $zipName = "Luma-ToolKit-$versionTag-win-x64-portable.zip"
@@ -349,8 +377,8 @@ jobs:
   publish-release:
     name: Publish or attach verified release assets
     needs: build-windows
-    # One-time opt-in for the explicitly requested v3.6.4 release on main.
-    if: (github.event_name == 'release' && github.event.action == 'published') || (github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.build-windows.outputs.release_tag == 'v3.6.4')
+    # One-time opt-in for the explicitly requested v3.7.0 release on main.
+    if: (github.event_name == 'release' && github.event.action == 'published') || (github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.build-windows.outputs.release_tag == 'v3.7.0')
     concurrency:
       group: ltk-release-${{ needs.build-windows.outputs.release_tag }}
       cancel-in-progress: false
@@ -394,8 +422,8 @@ jobs:
           done
           diff -u <(tr -d '\r' < "$checksums") <(sha256sum -- "$exe" "$zip")
           if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
-            # This branch publishes only v3.6.4 from main after all build checks pass.
-            [[ "$GITHUB_REF" == "refs/heads/main" && "$RELEASE_TAG" == "v3.6.4" ]] || exit 1
+            # This branch publishes only v3.7.0 from main after all build checks pass.
+            [[ "$GITHUB_REF" == "refs/heads/main" && "$RELEASE_TAG" == "v3.7.0" ]] || exit 1
             if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
               echo "Release already exists; leaving its assets and tag untouched."
               exit 0

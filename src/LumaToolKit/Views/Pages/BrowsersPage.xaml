@@ -23,7 +23,7 @@
                                 Command="{Binding ClearBrowsersSelectionCommand}" Content="Снять выбор" />
                         <Button Style="{StaticResource PrimaryButtonStyle}" Padding="12,7" FontSize="12"
                                 Command="{Binding QueueSelectedBrowsersCommand}"
-                                Content="{Binding SelectedBrowsersCount, StringFormat='В очередь ({0})'}" />
+                                Content="{Binding SelectedBrowsersCount, Converter={StaticResource LocalizedFormatConverter}, ConverterParameter='В очередь ({0})'}" />
                     </StackPanel>
                 </Grid>
             </Border>
@@ -34,12 +34,12 @@
             <ItemsControl ItemsSource="{Binding SelectableBrowsers}" Margin="0,0,0,20">
                 <ItemsControl.ItemsPanel>
                     <ItemsPanelTemplate>
-                        <WrapPanel Orientation="Horizontal" />
+                        <WrapPanel Orientation="Horizontal" ItemWidth="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType=ItemsControl}, Converter={StaticResource ResponsiveCardWidthConverter}}" />
                     </ItemsPanelTemplate>
                 </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
-                        <Border Width="312" Margin="0,0,14,14" Style="{StaticResource SelectableBrowserCardSurfaceStyle}">
+                        <Border Margin="0,0,14,14" Style="{StaticResource SelectableBrowserCardSurfaceStyle}">
                             <StackPanel>
                                 <Grid Margin="0,0,0,8">
                                     <Grid.ColumnDefinitions>
@@ -188,12 +188,12 @@
                     <ItemsControl ItemsSource="{Binding SearchEngines}">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>
-                                <WrapPanel Orientation="Horizontal" />
+                                <WrapPanel Orientation="Horizontal" ItemWidth="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType=ItemsControl}, Converter={StaticResource ResponsiveCardWidthConverter}}" />
                             </ItemsPanelTemplate>
                         </ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <Border Width="310" Margin="0,0,12,0" Padding="14,12" CornerRadius="10"
+                                <Border Margin="0,0,12,8" Padding="14,12" CornerRadius="10"
                                         Background="{DynamicResource BrushSurface}" BorderBrush="{DynamicResource BrushBorderSubtle}" BorderThickness="1">
                                     <Grid>
                                         <Grid.ColumnDefinitions>
@@ -203,7 +203,7 @@
                                         <StackPanel Margin="0,0,10,0">
                                             <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="SemiBold"
                                                        Foreground="{Binding AccentHex, Converter={StaticResource HexToBrushConverter}}" />
-                                            <TextBlock Text="{Binding Url}" FontFamily="{StaticResource AppMonoFontFamily}"
+                                            <TextBlock Text="{Binding Url}" TextTrimming="CharacterEllipsis" FontFamily="{StaticResource AppMonoFontFamily}"
                                                        FontSize="10.5" Foreground="{DynamicResource BrushTextSubtle}" />
                                             <TextBlock Text="{Binding Description}" FontSize="11" Foreground="{DynamicResource BrushTextMuted}"
                                                        TextWrapping="Wrap" Margin="0,3,0,0" />

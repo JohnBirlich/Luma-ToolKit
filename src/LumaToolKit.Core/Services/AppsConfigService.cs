@@ -120,6 +120,8 @@ public sealed class AppsConfigService : IAppsConfigService
                     continue;
                 }
 
+                if (RetiredBuiltInCatalog.IsRetiredId(raw.Id)) continue;
+
                 bool isSystem = string.Equals(raw.ProgramType?.Trim(), nameof(ProgramType.System), StringComparison.OrdinalIgnoreCase);
                 bool hasPath = !string.IsNullOrWhiteSpace(raw.Path) || !string.IsNullOrWhiteSpace(raw.MainExecutable);
 
@@ -266,7 +268,7 @@ public sealed class AppsConfigService : IAppsConfigService
             {
                 SchemaVersion = AppsConfig.CurrentSchemaVersion,
                 Applications = config.Applications
-                    .Where(e => e is not null)
+                    .Where(e => e is not null && !RetiredBuiltInCatalog.IsRetiredId(e.Id))
                     .Select(entry => SanitizeEntry(entry, usedIds, isLegacyMigration: false))
                     .ToList(),
                 ExtensionData = config.ExtensionData is not null

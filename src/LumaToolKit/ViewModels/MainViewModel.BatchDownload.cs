@@ -188,7 +188,7 @@ public sealed partial class MainViewModel
 
     private bool IsMissingOnStorageRoot(AppCardViewModel card)
     {
-        if (card.IsSystemApp) return false;
+        if (card.IsSystemApp || card.NeedsFileSelection) return false;
         string? executable = card.ResolvedPath;
         if (string.IsNullOrWhiteSpace(executable)) return true;
         string relative = Path.GetRelativePath(_paths.ActiveStorageRoot, executable);
@@ -312,12 +312,12 @@ public sealed partial class MainViewModel
         long? freeBytes = DownloadService.TryGetAvailableFreeSpaceBytes(_paths.ActiveStorageRoot);
         if (freeBytes.HasValue)
         {
-            body.AppendLine($"Свободно на накопителе: {ByteSizeFormatter.Format(freeBytes.Value)}");
+            body.AppendLine($"Свободно на накопителе: {LocalizationService.FormatBytes(freeBytes.Value)}");
             // Heuristic warning for Ventoy drives storing Windows 10/11 ISOs (~100 MB rough average per app)
             long recommendedBytes = Math.Max(512L * 1024 * 1024, autoCount * 100L * 1024 * 1024);
             if (autoCount > 0 && freeBytes.Value < recommendedBytes)
             {
-                body.AppendLine($"⚠ ВНИМАНИЕ: мало свободного места! Для {autoCount} приложений рекомендуется от ~{ByteSizeFormatter.Format(recommendedBytes)} (учитывайте место под ISO-образы Windows 10/11 на Ventoy). Существующие файлы НЕ будут удаляться автоматически — при нехватке места загрузка остановится с предупреждением, или выберите выборочную докачку.");
+                body.AppendLine($"⚠ ВНИМАНИЕ: мало свободного места! Для {autoCount} приложений рекомендуется от ~{LocalizationService.FormatBytes(recommendedBytes)} (учитывайте место под ISO-образы Windows 10/11 на Ventoy). Существующие файлы НЕ будут удаляться автоматически — при нехватке места загрузка остановится с предупреждением, или выберите выборочную докачку.");
             }
         }
         body.AppendLine();

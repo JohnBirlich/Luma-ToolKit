@@ -68,7 +68,7 @@ public sealed class SourcesService : ISourcesService
 
             foreach (SourceEntry? raw in parsed.Sources)
             {
-                if (raw is null || (string.IsNullOrWhiteSpace(raw.Id) && string.IsNullOrWhiteSpace(raw.Name)))
+                if (raw is null || RetiredBuiltInCatalog.IsRetiredId(raw.Id) || (string.IsNullOrWhiteSpace(raw.Id) && string.IsNullOrWhiteSpace(raw.Name)))
                 {
                     continue;
                 }
@@ -145,7 +145,7 @@ public sealed class SourcesService : ISourcesService
             {
                 SchemaVersion = SourcesConfig.CurrentSchemaVersion,
                 Sources = config.Sources
-                    .Where(s => s is not null)
+                    .Where(s => s is not null && !RetiredBuiltInCatalog.IsRetiredId(s.Id))
                     .Select(s =>
                     {
                         string id = IdGenerator.EnsureUnique(s.Id, s.Name, usedIds);

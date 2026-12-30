@@ -151,6 +151,89 @@ public sealed class AppAvailabilityAndVerificationTests : IDisposable
         Assert.False(Directory.Exists(_paths.ScriptsDirectory));
     }
 
+    [Theory]
+    [InlineData("Diagnostics", "Speccy", "Installer", "spsetup.exe", "Speccy.exe")]
+    [InlineData("Recovery", "Recuva", "Installer", "rcsetup.exe", "recuva.exe")]
+    [InlineData("Security", "DrWeb", "Portable", "cureit.exe", "drwebcureit.exe")]
+    [InlineData("Virtualization", "OracleVirtualBox", "Installer", "VirtualBox-win.exe", "OracleVirtualBox.exe")]
+    public void Inspect_ResolvesKnownVendorNamesOnlyInTheirAppFolder(string category, string app, string leaf, string declared, string actual)
+    {
+        string directory = Path.Combine(_paths.ProgramsDirectory, category, app, leaf);
+        Directory.CreateDirectory(directory);
+        string actualPath = Path.Combine(directory, actual);
+        File.WriteAllText(actualPath, "inert");
+        var entry = new AppEntry { Id = "registered", Name = app, ProgramType = leaf,
+            Path = $"../Programs/{category}/{app}/{leaf}/{declared}", MainExecutable = $"../Programs/{category}/{app}/{leaf}/{declared}" };
+        var snapshot = _availability.Inspect(entry, false);
+        Assert.True(snapshot.IsPrimaryAvailable);
+        Assert.Equal(actualPath, snapshot.ResolvedPrimaryExecutable);
+        string other = Path.Combine(_paths.ProgramsDirectory, category, "OtherApp", leaf);
+        Directory.CreateDirectory(other);
+        File.WriteAllText(Path.Combine(other, actual), "inert");
+        entry.Path = entry.MainExecutable = $"../Programs/{category}/OtherApp/{leaf}/{declared}";
+        var unrelated = _availability.Inspect(entry, false);
+        Assert.False(unrelated.IsPrimaryAvailable);
+        Assert.Equal(ProgramState.NeedsSelection, unrelated.State);
+    }
+
+    [Fact]
+    public void Inspect_UnknownExistingFileRequiresSelectionButOfficePatchDoesNot()
+    {
+        string directory = Path.Combine(_paths.ProgramsDirectory, "SoftwareManagement", "Revo Uninstaller Pro", "Installer");
+        Directory.CreateDirectory(directory);
+        File.WriteAllText(Path.Combine(directory, "revosetup.exe"), "not the declared pro filename");
+        var entry = new AppEntry { Id = "revo-uninstaller-pro", Name = "Revo Uninstaller Pro", ProgramType = "Package",
+            Path = "../Programs/SoftwareManagement/Revo Uninstaller Pro/Installer/RevoUninProSetup.exe" };
+        var result = _availability.Inspect(entry, false);
+        Assert.Equal(ProgramState.NeedsSelection, result.State);
+        Assert.False(result.IsPrimaryAvailable);
+        Assert.Null(result.ResolvedPrimaryExecutable);
+        directory = Path.Combine(_paths.ProgramsDirectory, "Productivity", "Office Pro Plus 2007", "Installer");
+        Directory.CreateDirectory(directory);
+        File.WriteAllText(Path.Combine(directory, "office2007sp3-kb2526086-fullfile-en-us.exe"), "patch only");
+        entry.Id = "office-pro-plus";
+        entry.Path = "../Programs/Productivity/Office Pro Plus 2007/Installer/setup.exe";
+        result = _availability.Inspect(entry, false);
+        Assert.Equal(ProgramState.UpdateOnly, result.State);
+        Assert.False(result.IsPrimaryAvailable);
+        File.WriteAllText(Path.Combine(directory, "setup.exe"), "inert full installer");
+        result = _availability.Inspect(entry, false);
+        Assert.True(result.IsPrimaryAvailable);
+        Assert.Equal(ProgramState.PackageFound, result.State);
+        Assert.Equal(Path.Combine(directory, "setup.exe"), result.ResolvedPrimaryExecutable);
+    }
+
+    [Fact]
+    public void Inspect_DerivedInstallerUsesExactTopLevelNameNotNestedRuntime()
+    {
+        string directory = Path.Combine(_paths.ProgramsDirectory, "Storage", "MiniTool Partition Wizard", "Installer");
+        Directory.CreateDirectory(Path.Combine(directory, "lib"));
+        string main = Path.Combine(directory, "MiniToolPartitionWizard.exe");
+        File.WriteAllText(main, "inert");
+        File.WriteAllText(Path.Combine(directory, "lib", "python.exe"), "helper");
+        var entry = new AppEntry { Id = "folder-minitool", Name = "MiniTool Partition Wizard", ProgramType = "Installer",
+            Path = "../Programs/Storage/MiniTool Partition Wizard" };
+        Assert.Equal(main, _availability.Inspect(entry, false).ResolvedPrimaryExecutable);
+        File.Delete(main);
+        Assert.Null(_availability.Inspect(entry, false).ResolvedPrimaryExecutable);
+    }
+
+    [Theory]
+    [InlineData("Automation", "Natro Macro", "Portable", "START.bat", "AutoHotkey64.exe")]
+    [InlineData("Personalization", "StardockFences", "Installer", "Stardock_Fences_v6.5.2.7_RePack_by_xetrin.exe", "Silent Installing Eng.cmd")]
+    public void Inspect_DerivedAmbiguousFilesAreNotMissingAndNeverAutoSelected(string category, string app, string leaf, string a, string b)
+    {
+        string directory = Path.Combine(_paths.ProgramsDirectory, category, app, leaf);
+        Directory.CreateDirectory(directory);
+        File.WriteAllText(Path.Combine(directory, a), "inert");
+        File.WriteAllText(Path.Combine(directory, b), "inert");
+        var entry = new AppEntry { Id = "folder-derived", Name = app, ProgramType = leaf, Path = $"../Programs/{category}/{app}" };
+        var result = _availability.Inspect(entry, false);
+        Assert.Equal(ProgramState.NeedsSelection, result.State);
+        Assert.False(result.IsPrimaryAvailable);
+        Assert.Null(result.ResolvedPrimaryExecutable);
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_usbRoot))

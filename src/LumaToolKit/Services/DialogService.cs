@@ -151,9 +151,16 @@ public sealed class DialogService : IDialogService
         dialog.ShowDialog();
     }
 
-    public (string Id, UsbFileCandidate File)? ShowUsbDiagnostics(UsbCatalogDiagnostics diagnostics, IReadOnlyList<AppEntry> entries)
+    public (string Id, UsbFileCandidate File, string? CurrentVersionPath)? ShowUsbDiagnostics(UsbCatalogDiagnostics diagnostics, IReadOnlyList<AppEntry> entries)
     {
         var dialog = new UsbDiagnosticsDialog(diagnostics, entries);
+        AttachOwner(dialog);
+        return dialog.ShowDialog() == true ? dialog.Selection : null;
+    }
+
+    public UsbFileCandidate? ChooseInstallerVersion(string appName, IReadOnlyList<UsbFileCandidate> candidates, bool queue)
+    {
+        var dialog = new InstallerVersionDialog(appName, candidates, queue);
         AttachOwner(dialog);
         return dialog.ShowDialog() == true ? dialog.Selection : null;
     }

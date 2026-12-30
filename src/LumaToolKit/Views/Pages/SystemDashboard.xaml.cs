@@ -1,0 +1,557 @@
+using System.Diagnostics;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Threading;
+using System.Windows.Media;
+using LumaToolKit.Core.Utilities;
+using LumaToolKit.Services;
+using LumaToolKit.ViewModels;
+
+namespace LumaToolKit.Views.Pages;
+
+public partial class SystemDashboard : UserControl
+{
+    // Static hardware probes are shared for the app lifetime. No WMI/shell work runs per tick.
+    private static readonly Lazy<Task<DashboardInventory>> InventoryProbe = new(() => Task.Run(SystemDashboardSampler.ReadInventory));
+    private readonly DispatcherTimer _timer;
+    private Window? _owner;
+    private sealed record LiveEnvelope(long Generation, DashboardLive Sample, int Count, double SampleMeanMs);
+    private long _generation;
+    private CancellationTokenSource? _samplingStop;
+    private Task? _samplingWorker;
+    private LiveEnvelope? _latestLive;
+    private Task<IReadOnlyList<DashboardStorage>>? _pendingStorage;
+    private DashboardLive? _live;
+
+    private int _columns;
+    private readonly DashboardHistory _cpuHistory = new(60);
+    private readonly DashboardHistory _downHistory = new(40), _upHistory = new(40);
+    private Task<DashboardNetwork?>? _pendingNetwork;
+    private DashboardNetwork? _previousNetwork;
+    private DateTimeOffset _nextNetwork;
+    private DateTimeOffset _nextStorage;
+    private DateTimeOffset _nextTweaks;
+    private long _firstDisplayTick;
+    private int _displayCount;
+    private int _lastDisplayedSample;
+    private long _lastPerfSequence;
+    private bool _pulseReported;
+    private bool _hardwareAutoStartAttempted;
+    private CancellationTokenSource? _hardwareStop;
+    private Task? _hardwareWorker;
+    private long _hardwareGeneration;
+    private sealed record HardwareEnvelope(long Generation, DashboardHardwareReadings? Data, string? Error, long Timestamp);
+    private HardwareEnvelope? _hardwareLatest;
+
+    public SystemDashboard()
+    {
+        InitializeComponent();
+        _timer = new DispatcherTimer(DispatcherPriority.DataBind) { Interval = TimeSpan.FromMilliseconds(100) };
+        _timer.Tick += Tick;
+        Loaded += OnLoaded;
+        Unloaded += OnUnloaded;
+        IsVisibleChanged += OnVisibilityChanged;
+        SizeChanged += (_, e) => ReflowCards(e.NewSize.Width < 540 ? 1 : e.NewSize.Width < 810 ? 2 : 12);
+        ReflowCards(12);
+    }
+
+    private void ReflowCards(int columns)
+    {
+        if (_columns == columns) return;
+        _columns = columns;
+        Cards.ColumnDefinitions.Clear();
+        Cards.RowDefinitions.Clear();
+        for (int c = 0; c < columns; c++)
+            Cards.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        (int Row, int Col, int Span)[] layout = columns switch
+        {
+            12 => [(0,0,3), (0,3,3), (0,6,6), (1,0,6), (1,6,6), (2,0,6), (2,6,2), (2,8,4)],
+            2 => [(0,0,1), (0,1,1), (1,0,2), (2,0,1), (2,1,1), (3,0,2), (4,0,1), (4,1,1)],
+            _ => Enumerable.Range(0, Cards.Children.Count).Select(i => (i, 0, 1)).ToArray()
+        };
+        for (int r = 0; r <= layout.Max(p => p.Row); r++)
+            Cards.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        for (int i = 0; i < Cards.Children.Count; i++)
+        {
+            var position = layout[i];
+            Grid.SetRow(Cards.Children[i], position.Row);
+            Grid.SetColumn(Cards.Children[i], position.Col);
+            Grid.SetColumnSpan(Cards.Children[i], position.Span);
+        }
+    }
+
+    private void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        _owner = Window.GetWindow(this);
+        if (_owner is not null)
+        {
+            _owner.Closed += OnOwnerClosed;
+            _owner.StateChanged += OnOwnerStateChanged;
+            _owner.IsVisibleChanged += OnVisibilityChanged;
+        }
+        UpdateRunning();
+    }
+
+    private void OnOwnerClosed(object? sender, EventArgs e)
+    {
+        StopHardware();
+        // Let the background pipe close and remove its temporary image before WPF exits.
+        _hardwareWorker?.Wait(TimeSpan.FromSeconds(2));
+    }
+
+    private void OnUnloaded(object sender, RoutedEventArgs e)
+    {
+        Stop();
+        StopHardware();
+        if (_owner is not null)
+        {
+            _owner.Closed -= OnOwnerClosed;
+            _owner.StateChanged -= OnOwnerStateChanged;
+            _owner.IsVisibleChanged -= OnVisibilityChanged;
+        }
+        _owner = null;
+    }
+
+    private void OnVisibilityChanged(object sender, DependencyPropertyChangedEventArgs e) => UpdateRunning();
+    private void OnOwnerStateChanged(object? sender, EventArgs e) => UpdateRunning();
+
+    private void UpdateRunning()
+    {
+        if (!IsLoaded || !IsVisible || _owner is not { IsVisible: true } || _owner.WindowState == WindowState.Minimized || Dispatcher.HasShutdownStarted)
+        { Stop(); return; }
+        if (_timer.IsEnabled) return;
+        _live = null;
+        Volatile.Write(ref _latestLive, null);
+        _firstDisplayTick = 0;
+        _displayCount = 0;
+        _lastDisplayedSample = 0;
+        _lastPerfSequence = 0;
+        _nextStorage = DateTimeOffset.MinValue;
+        _nextNetwork = DateTimeOffset.MinValue;
+        _previousNetwork = null;
+        _cpuHistory.Clear(); _downHistory.Clear(); _upHistory.Clear();
+        CpuHistory.Data = NetworkDownHistory.Data = NetworkUpHistory.Data = Geometry.Empty;
+        Set(NetworkDown, null); Set(NetworkUp, null);
+        _nextTweaks = DateTimeOffset.MinValue;
+        // The dashboard stays loaded across navigation. Never re-prompt after a denial or manual stop.
+        if (!_hardwareAutoStartAttempted)
+        {
+            _hardwareAutoStartAttempted = true;
+            StartHardware(automatic: true);
+        }
+        _timer.Start();
+        Tick(this, EventArgs.Empty);
+    }
+
+    private void Stop()
+    {
+        if (!_timer.IsEnabled) return;
+        _timer.Stop();
+        _generation++;
+        _samplingStop?.Cancel();
+        _live = null;
+        Volatile.Write(ref _latestLive, null);
+        // An in-flight short read may finish. Wait for it before starting a new generation.
+    }
+
+    private void EnsureSamplingWorker()
+    {
+        if (_samplingWorker is { IsCompleted: false }) return;
+        if (_samplingWorker is { IsFaulted: true }) _ = _samplingWorker.Exception;
+        _samplingStop?.Dispose();
+        var cts = new CancellationTokenSource();
+        _samplingStop = cts;
+        long generation = _generation;
+        _samplingWorker = Task.Run(() => SampleContinuouslyAsync(generation, cts.Token));
+    }
+
+    private async Task SampleContinuouslyAsync(long generation, CancellationToken token)
+    {
+        var sampler = new SystemDashboardSampler();
+        using var performanceCounters = new DashboardPerformanceCounters();
+        DashboardPerformance performance = new(null, null, null, null);
+        using var performanceTimer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+        Task<bool>? nextPerformance = null;
+        using var sampleTimer = new PeriodicTimer(TimeSpan.FromMilliseconds(100));
+        int count = 0;
+        long first = 0;
+        try
+        {
+            do
+            {
+                token.ThrowIfCancellationRequested();
+                // Keep the one-second cadence independent of PDH collection time.
+                if (nextPerformance is null || nextPerformance.IsCompletedSuccessfully)
+                {
+                    DashboardInventory? inventory = InventoryProbe.Value.IsCompletedSuccessfully ? InventoryProbe.Value.Result : null;
+                    performance = performanceCounters.Sample(inventory?.GpuLuidHigh, inventory?.GpuLuidLow);
+                    nextPerformance = performanceTimer.WaitForNextTickAsync().AsTask();
+                }
+                DashboardLive sample = sampler.ReadLive(performance);
+                long timestamp = Stopwatch.GetTimestamp();
+                if (++count == 1) first = timestamp;
+                double mean = count > 1 ? Stopwatch.GetElapsedTime(first, timestamp).TotalMilliseconds / (count - 1) : 0;
+                if (token.IsCancellationRequested) return;
+                // Latest-value publication, never an ever-growing queue of UI updates.
+                Volatile.Write(ref _latestLive, new LiveEnvelope(generation, sample, count, mean));
+            }
+            while (await sampleTimer.WaitForNextTickAsync(token).ConfigureAwait(false));
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+    }
+
+    private void Tick(object? sender, EventArgs e)
+    {
+        if (!_timer.IsEnabled) return;
+        EnsureSamplingWorker();
+        var now = DateTimeOffset.UtcNow;
+        Task<DashboardInventory> inventoryTask = InventoryProbe.Value;
+        DashboardInventory? inventory = inventoryTask.IsCompletedSuccessfully ? inventoryTask.Result : null;
+        if (inventoryTask.IsFaulted) _ = inventoryTask.Exception;
+        Set(CpuModel, inventory?.Cpu);
+        string? cpu = inventory?.Cpu;
+        Set(CpuBrand, cpu?.Contains("AMD", StringComparison.OrdinalIgnoreCase) == true ? "AMD" :
+            cpu?.Contains("Intel", StringComparison.OrdinalIgnoreCase) == true ? "INTEL" : "CPU");
+        Set(CpuFamily, cpu?.Contains("Ryzen", StringComparison.OrdinalIgnoreCase) == true ? "RYZEN" :
+            cpu?.Contains("Core", StringComparison.OrdinalIgnoreCase) == true ? "CORE" :
+            cpu?.Contains("Xeon", StringComparison.OrdinalIgnoreCase) == true ? "XEON" : null);
+        Set(CpuCores, inventory is null ? null : $"{Count(inventory.Cores)} / {Count(inventory.Threads)}");
+        Set(GpuModel, inventory?.Gpu);
+
+        Set(MemoryType, inventory?.MemoryType);
+        Set(WindowsName, inventory?.Windows);
+        Set(WindowsVersion, inventory?.Version);
+        Set(BoardModel, inventory?.Board);
+        Set(BiosVersion, inventory?.Bios);
+        Set(Chipset, inventory?.Chipset);
+        Chipset.ToolTip = LocalizationService.Translate(inventory?.Chipset is null
+            ? "Чипсет не распознан по PCI ID." : "Чипсет определён по PCI ID контроллера LPC.");
+        FrameRate.ToolTip = LocalizationService.Translate("LTK не отслеживает кадры отдельных приложений.");
+
+        LiveEnvelope? envelope = Volatile.Read(ref _latestLive);
+        if (envelope is { } current && current.Generation == _generation)
+        {
+            _live = current.Sample;
+            if (current.Count != _lastDisplayedSample)
+            {
+                _lastDisplayedSample = current.Count;
+                if (current.Sample.Performance.Sequence != _lastPerfSequence)
+                {
+                    _lastPerfSequence = current.Sample.Performance.Sequence;
+                    _cpuHistory.Add(current.Sample.Cpu);
+                    CpuHistory.Data = Chart(_cpuHistory, 100);
+                }
+                if (++_displayCount == 1) _firstDisplayTick = Stopwatch.GetTimestamp();
+                if (!_pulseReported && current.Sample.Performance.Sequence >= 2 && current.Count >= 10 && _displayCount >= 2 &&
+                    inventoryTask.IsCompleted && DataContext is MainViewModel pulseVm)
+                {
+                    _pulseReported = true;
+                    double displayMean = Stopwatch.GetElapsedTime(_firstDisplayTick).TotalMilliseconds / (_displayCount - 1);
+                    pulseVm.ReportDashboardPulse(current.Count, current.SampleMeanMs, _displayCount, displayMean,
+                        _live.Cpu.HasValue, _live.TotalRam.HasValue, inventory is not null);
+                }
+            }
+        }
+        Set(CpuLoad, Percent(_live?.Cpu));
+        Set(CpuClock, _live?.Performance.CpuClockMhz is double mhz ? $"{mhz:0} MHz" : null);
+        Set(GpuLoad, Percent(_live?.Performance.Gpu));
+        bool warming = _lastPerfSequence < 2;
+        CpuLoad.ToolTip = LocalizationService.Translate(_live?.Cpu.HasValue == true
+            ? "Processor Utility за секунду, до 100%. Интервалы замера могут отличаться от Диспетчера задач."
+            : warming ? "Ожидание второй пробы" : "Windows не вернула Processor Utility.");
+        CpuClock.ToolTip = LocalizationService.Translate(_live?.Performance.CpuClockMhz.HasValue == true
+            ? "Частота по счётчику Windows Processor Frequency" : "Windows не вернула частоту процессора.");
+        GpuLoad.ToolTip = LocalizationService.Translate(_live?.Performance.Gpu.HasValue == true
+            ? "Самый загруженный движок выбранного GPU"
+            : warming ? "Ожидание второй пробы" : "Windows не вернула загрузку для этого GPU. Другие адаптеры исключены.");
+        GpuArc.Data = Gauge(_live?.Performance.Gpu);
+        if (_live?.Performance.GpuMemoryUsed is double usedBytes && usedBytes < ulong.MaxValue)
+            Set(GpuMemory, $"{Bytes((ulong)usedBytes)} / {Bytes(inventory?.DedicatedVram)}");
+        else Set(GpuMemory, inventory?.DedicatedVram is > 0 ? $"— / {Bytes(inventory.DedicatedVram)}" : null);
+        GpuMemory.ToolTip = LocalizationService.Translate(_live?.Performance.GpuMemoryUsed.HasValue == true
+            ? "Выделенная видеопамять" : "Занятый объём недоступен. После дроби указан объём выделенной памяти по DXGI.");
+        Set(MemoryFree, Bytes(_live?.AvailableRam));
+        Set(MemoryUsed, _live is { TotalRam: ulong ramTotal, AvailableRam: ulong ramAvailable } && ramAvailable <= ramTotal
+            ? Bytes(ramTotal - ramAvailable) : null);
+        double? memoryUsed = _live is { TotalRam: ulong total, AvailableRam: ulong available }
+            ? DashboardMetrics.UsedPercent(total, available) : null;
+        Set(MemoryLoad, Percent(memoryUsed));
+        MemoryLoad.ToolTip = MemoryUsed.ToolTip = MemoryFree.ToolTip = LocalizationService.Translate(memoryUsed.HasValue
+            ? "Физическая память Windows. Занято = всего − доступно." : "Windows не вернула данные физической памяти.");
+        CpuArc.Data = Gauge(_live?.Cpu);
+        MemoryBar.Visibility = memoryUsed.HasValue ? Visibility.Visible : Visibility.Hidden;
+        MemoryFill.ScaleX = (memoryUsed ?? 0) / 100;
+
+        if (_pendingStorage is { IsCompleted: true } completedStorage)
+        {
+            if (completedStorage.IsCompletedSuccessfully) UpdateStorageRows(completedStorage.Result);
+            else { _ = completedStorage.Exception; UpdateStorageRows([]); }
+            _pendingStorage = null;
+        }
+        if (_pendingStorage is null && now >= _nextStorage)
+        {
+            _nextStorage = now.AddSeconds(3);
+            _pendingStorage = Task.Run(SystemDashboardSampler.ReadStorage);
+        }
+        UpdateNetwork(now);
+        UpdateHardware();
+
+        if (now >= _nextTweaks)
+        {
+            _nextTweaks = now.AddSeconds(1);
+            if (DataContext is MainViewModel vm)
+            {
+                var tweaks = vm.TweakerPrivacyItems.Concat(vm.TweakerSystemItems).Concat(vm.TweakerContextItems)
+                    .Concat(vm.TweakerAppearanceItems).Concat(vm.TweakerDangerousItems).ToArray();
+                int checkedCount = tweaks.Count(t => t.IsApplied.HasValue);
+                Set(TweaksTotal, tweaks.Length.ToString());
+                Set(TweaksActive, checkedCount == 0 ? "— / 0" : $"{tweaks.Count(t => t.IsApplied == true)} / {checkedCount}");
+            }
+            else { Set(TweaksTotal, null); Set(TweaksActive, null); }
+        }
+    }
+
+    private void UpdateStorageRows(IReadOnlyList<DashboardStorage> volumes)
+    {
+        StorageRows.Children.Clear();
+        foreach (var volume in volumes)
+        {
+            var row = new Grid { Margin = new Thickness(0, 1, 0, 4) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(65) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var label = new TextBlock { Text = volume.Volume, Style = (Style)FindResource("Value"), ToolTip = volume.Volume };
+            var size = new TextBlock { Text = Bytes(volume.Total), Style = (Style)FindResource("Label"), Margin = new Thickness(7, 0, 0, 0) };
+            var track = new Border { Height = 8, ClipToBounds = true, CornerRadius = new CornerRadius(4),
+                VerticalAlignment = VerticalAlignment.Center };
+            track.SetResourceReference(Border.BackgroundProperty, "BrushSurfacePressed");
+            double? used = volume is { Total: ulong total, Available: ulong free } ? DashboardMetrics.UsedPercent(total, free) : null;
+            if (used is double percent)
+            {
+                var fill = new Border { RenderTransform = new ScaleTransform(percent / 100, 1), RenderTransformOrigin = new Point(0, 0) };
+                fill.SetResourceReference(Border.BackgroundProperty, "BrushAccentGradient");
+                track.Child = fill;
+                track.ToolTip = $"{percent:0.0}%";
+            }
+            else track.Visibility = Visibility.Hidden;
+            Grid.SetColumn(track, 1); Grid.SetColumn(size, 2);
+            row.Children.Add(label); row.Children.Add(track); row.Children.Add(size);
+            StorageRows.Children.Add(row);
+        }
+        if (volumes.Count == 0)
+            StorageRows.Children.Add(new TextBlock { Text = "—", ToolTip = LocalizationService.Translate("Нет доступных томов с известным размером."), Style = (Style)FindResource("Value") });
+    }
+
+    private void ToggleHardwareSensors(object sender, RoutedEventArgs e)
+    {
+        if (_hardwareStop is { IsCancellationRequested: false } && _hardwareWorker is { IsCompleted: false })
+        {
+            StopHardware();
+            return;
+        }
+        StartHardware(automatic: false);
+    }
+
+    private void StartHardware(bool automatic)
+    {
+        if (_hardwareWorker is { IsCompleted: false }) return;
+        if (!DashboardHardwareSensors.DriverInstalled)
+        {
+            HardwareStatus.Text = LocalizationService.Translate("PawnIO не установлен");
+            SetHardwareReadings(null);
+            if (automatic) return;
+            MessageBox.Show(_owner, LocalizationService.Translate("Для аппаратных датчиков нужен установленный официальный PawnIO (https://pawnio.eu/). LTK не устанавливает драйвер автоматически. После установки перезапустите LTK."),
+                LocalizationService.Translate("Аппаратные датчики"), MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        _hardwareStop?.Dispose();
+        var cts = new CancellationTokenSource();
+        _hardwareStop = cts;
+        long generation = ++_hardwareGeneration;
+        Volatile.Write(ref _hardwareLatest, null);
+        SensorToggle.Content = LocalizationService.Translate("Остановить датчики");
+        HardwareStatus.Text = LocalizationService.Translate("Чтение датчиков...");
+        SetHardwareReadings(null);
+        _hardwareWorker = Task.Run(() => SampleHardwareAsync(generation, cts.Token));
+    }
+
+    private void StopHardware()
+    {
+        if (_hardwareStop is null || _hardwareStop.IsCancellationRequested) return;
+        _hardwareGeneration++;
+        _hardwareStop.Cancel();
+        Volatile.Write(ref _hardwareLatest, null);
+        SensorToggle.Content = LocalizationService.Translate("Аппаратные датчики");
+        HardwareStatus.Text = LocalizationService.Translate("Датчики выключены");
+        SetHardwareReadings(null);
+    }
+
+    private async Task SampleHardwareAsync(long generation, CancellationToken token)
+    {
+        try
+        {
+            using var provider = new DashboardHardwareSensors();
+            token.ThrowIfCancellationRequested();
+            try { provider.Open(); }
+            catch (DashboardHardwareSensors.PawnAccessDeniedException)
+            {
+                await DashboardSensorSession.RunAsync(data =>
+                    Volatile.Write(ref _hardwareLatest, new HardwareEnvelope(generation, data, null, Stopwatch.GetTimestamp())),
+                    token).ConfigureAwait(false);
+                return;
+            }
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+            do
+            {
+                token.ThrowIfCancellationRequested();
+                DashboardInventory? inventory = InventoryProbe.Value.IsCompletedSuccessfully ? InventoryProbe.Value.Result : null;
+                var readings = provider.Read(inventory?.Gpu);
+                if (token.IsCancellationRequested) return;
+                Volatile.Write(ref _hardwareLatest, new HardwareEnvelope(generation, readings, null, Stopwatch.GetTimestamp()));
+            }
+            while (await timer.WaitForNextTickAsync(token).ConfigureAwait(false));
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            if (!token.IsCancellationRequested)
+                Volatile.Write(ref _hardwareLatest, new HardwareEnvelope(generation, null,
+                    ex switch
+                    {
+                        System.ComponentModel.Win32Exception { NativeErrorCode: 1223 } => "Запуск LTK.Sensors отменён",
+                        UnauthorizedAccessException => "Нет доступа к PawnIO",
+                        _ => "Датчики недоступны"
+                    },
+                    Stopwatch.GetTimestamp()));
+        }
+    }
+
+    private void UpdateHardware()
+    {
+        var latest = Volatile.Read(ref _hardwareLatest);
+        if (latest?.Generation != _hardwareGeneration) return;
+        if (latest.Error is string error)
+        {
+            SensorToggle.Content = LocalizationService.Translate("Аппаратные датчики");
+            HardwareStatus.Text = LocalizationService.Translate(error);
+            SetHardwareReadings(null);
+            return;
+        }
+        var values = Stopwatch.GetElapsedTime(latest.Timestamp).TotalSeconds <= 5 ? latest.Data : null;
+        HardwareStatus.Text = LocalizationService.Translate(values?.HasReadings == true ? "Датчики активны" : "Датчики недоступны");
+        SetHardwareReadings(values);
+    }
+
+    private void SetHardwareReadings(DashboardHardwareReadings? values)
+    {
+        string missing = values is null ? HardwareStatus.Text
+            : LocalizationService.Translate("Нет однозначного показания этого датчика.");
+        void Sensor(TextBlock field, string? value)
+        {
+            Set(field, value);
+            field.ToolTip = value is null ? missing
+                : field == CpuVoltage ? LocalizationService.Translate("Напряжение ядра по данным LibreHardwareMonitor. На Intel это оценка по регистру процессора.")
+                : field == CpuFan || field == BoardTemperature ? "LibreHardwareMonitor / HP BIOS"
+                : "LibreHardwareMonitor";
+        }
+
+        Sensor(CpuTemperature, SensorText(values?.CpuTemperature, "°C"));
+        Sensor(CpuFan, SensorText(values?.CpuFan, "RPM"));
+        Sensor(CpuVoltage, SensorText(values?.CpuVoltage, "V", "0.000"));
+        Sensor(CpuPower, SensorText(values?.CpuPower, "W", "0.0"));
+        Sensor(GpuTemperature, SensorText(values?.GpuTemperature, "°C"));
+        Sensor(GpuClock, SensorText(values?.GpuClock, "MHz"));
+        Sensor(GpuFan, SensorText(values?.GpuFan, "RPM"));
+        Sensor(GpuVoltage, SensorText(values?.GpuVoltage, "V", "0.000"));
+        Sensor(GpuPower, SensorText(values?.GpuPower, "W", "0.0"));
+        Sensor(BoardTemperature, SensorText(values?.BoardTemperature, "°C"));
+    }
+
+    private static string? SensorText(double? value, string unit, string format = "0")
+        => value.HasValue ? $"{value.Value.ToString(format)} {unit}" : null;
+
+    private void UpdateNetwork(DateTimeOffset now)
+    {
+        if (_pendingNetwork is { IsCompleted: true } pending)
+        {
+            DashboardNetwork? sample = pending.IsCompletedSuccessfully ? pending.Result : null;
+            if (pending.IsFaulted) _ = pending.Exception;
+            _pendingNetwork = null;
+            double? down = null, up = null;
+            if (sample is { Interfaces.Length: > 0 } current && _previousNetwork is { } previous &&
+                current.Interfaces == previous.Interfaces && current.Timestamp > previous.Timestamp)
+            {
+                double elapsed = Stopwatch.GetElapsedTime(previous.Timestamp, current.Timestamp).TotalSeconds;
+                if (elapsed <= 5)
+                {
+                    down = DashboardMetrics.Rate(previous.Receive, current.Receive, elapsed);
+                    up = DashboardMetrics.Rate(previous.Send, current.Send, elapsed);
+                }
+            }
+            _previousNetwork = sample;
+            Set(NetworkDown, RateText(down)); Set(NetworkUp, RateText(up));
+            string rateHint = LocalizationService.Translate("Нужны два замера на тех же активных сетевых интерфейсах.");
+            NetworkDown.ToolTip = down.HasValue ? null : rateHint;
+            NetworkUp.ToolTip = up.HasValue ? null : rateHint;
+            Set(ProcessCount, Count(sample?.Processes));
+            _downHistory.Add(down); _upHistory.Add(up);
+            double max = Math.Max(1024, Math.Max(_downHistory.Maximum, _upHistory.Maximum));
+            NetworkDownHistory.Data = Chart(_downHistory, max);
+            NetworkUpHistory.Data = Chart(_upHistory, max);
+        }
+        if (_pendingNetwork is null && now >= _nextNetwork)
+        {
+            _nextNetwork = now.AddSeconds(1);
+            _pendingNetwork = Task.Run(SystemDashboardSampler.ReadNetwork);
+        }
+    }
+
+    private static string? RateText(double? bytes)
+        => bytes is double value ? value >= 1_048_576 ? $"{value / 1_048_576:0.0} MiB/s" : $"{value / 1024:0.0} KiB/s" : null;
+
+    private static Geometry Gauge(double? value)
+    {
+        if (value is not double p || p <= 0) return Geometry.Empty;
+        double sweep = Math.Clamp(p, 0, 100) * 2.6;
+        static Point Position(double angle)
+        {
+            double r = angle * Math.PI / 180;
+            return new Point(55 + 47 * Math.Cos(r), 59 + 47 * Math.Sin(r));
+        }
+        var g = new StreamGeometry();
+        using (var ctx = g.Open())
+        {
+            ctx.BeginFigure(Position(140), false, false);
+            ctx.ArcTo(Position(140 + sweep), new Size(47, 47), 0, sweep > 180, SweepDirection.Clockwise, true, false);
+        }
+        g.Freeze(); return g;
+    }
+
+    private static Geometry Chart(DashboardHistory history, double maximum)
+    {
+        var g = new StreamGeometry();
+        using (var ctx = g.Open())
+        {
+            var samples = history.Snapshot();
+            bool drawing = false;
+            for (int i = 0; i < samples.Length; i++)
+            {
+                if (samples[i] is not double value) { drawing = false; continue; }
+                double x = 1 + 98d * (history.Capacity - samples.Length + i) / Math.Max(1, history.Capacity - 1);
+                var p = new Point(x, 39 - 38 * Math.Clamp(value / maximum, 0, 1));
+                if (!drawing) { ctx.BeginFigure(p, false, false); drawing = true; }
+                else ctx.LineTo(p, true, false);
+            }
+        }
+        g.Freeze(); return g;
+    }
+
+    private static string Count(int? value) => value?.ToString() ?? "—";
+    private static string Bytes(ulong? value) => value is { } bytes ? $"{bytes / (1024d * 1024 * 1024):0.00} GiB" : "—";
+    private static string Percent(double? value) => value is { } p ? $"{p:0.0}%" : "—";
+    private static void Set(TextBlock target, string? value)
+    {
+        string next = string.IsNullOrWhiteSpace(value) ? "—" : value;
+        if (target.Text != next) target.Text = next;
+    }
+}

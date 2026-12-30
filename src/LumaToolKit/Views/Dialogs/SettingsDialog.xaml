@@ -87,9 +87,9 @@
                             <RadioButton GroupName="SetProf" Style="{StaticResource ModernRadioButtonStyle}" Margin="0,0,14,0"
                                          IsChecked="{Binding IsAllDefaultProfile, Mode=TwoWay}" Content="Все" />
                             <RadioButton GroupName="SetProf" Style="{StaticResource ModernRadioButtonStyle}" Margin="0,0,14,0"
-                                         IsChecked="{Binding IsBasicDefaultProfile, Mode=TwoWay}" Content="Basic" />
+                                         IsChecked="{Binding IsBasicDefaultProfile, Mode=TwoWay}" Content="Базовый" />
                             <RadioButton GroupName="SetProf" Style="{StaticResource ModernRadioButtonStyle}"
-                                         IsChecked="{Binding IsAdvancedDefaultProfile, Mode=TwoWay}" Content="Advanced (включает Basic)" />
+                                         IsChecked="{Binding IsAdvancedDefaultProfile, Mode=TwoWay}" Content="Продвинутый (включает базовый)" />
                         </StackPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
                             <TextBlock Text="Вид по умолчанию:" FontSize="12" Foreground="{DynamicResource BrushTextSecondary}" VerticalAlignment="Center" Margin="0,0,12,0" />

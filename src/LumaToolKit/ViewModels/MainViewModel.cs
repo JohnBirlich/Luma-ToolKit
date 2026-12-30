@@ -109,7 +109,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private string _tweakerStatusSummary = "Скрипт Win10Tweaker.cmd не найден в папке Scripts/.";
     private string _tweakerLastResultSummary = string.Empty;
     private bool _isTweakerBusy;
-    private bool _isTweakerDangerZoneVisible = true;
     private string _tweakerDiagnosticsOutput = "Диагностика ещё не запускалась.";
     private string _tweakerOperationSummary = string.Empty;
     private string _tweakerBackupCountText = "Резервная копия: нет";
@@ -306,6 +305,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         // Drivers & Scripts
         RefreshScriptsCommand = new RelayCommand(RefreshScripts);
+        DeployDiagnosticScriptsCommand = new AsyncRelayCommand(DeployDiagnosticScriptsAsync, CanStartStorageOperation);
         OpenScriptItemFolderCommand = new RelayCommand<ScriptFileInfo>(OpenScriptItemFolder);
         OpenScriptsFolderCommand = new RelayCommand(() => OpenFolderOrCreate(_paths.ScriptsDirectory, "Scripts"));
 
@@ -324,8 +324,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         EnableFirewallCommand = new AsyncRelayCommand(EnableFirewallAsync, () => !IsTweakerBusy);
         RunTweakerNetworkCheckCommand = new AsyncRelayCommand(RunTweakerNetworkCheckAsync, () => !IsTweakerBusy);
         OpenTweakerQuickSettingCommand = new RelayCommand<object>(OpenTweakerQuickSetting);
-        RevealTweakerDangerZoneCommand = new RelayCommand(RevealTweakerDangerZone);
-        HideTweakerDangerZoneCommand = new RelayCommand(() => IsTweakerDangerZoneVisible = false);
 
         // System / Utilities / Dialogs
         RefreshCommand = new AsyncRelayCommand(() => RefreshAllAsync(showToast: true, reloadIcons: true), CanReloadOrSwitchStorage);
@@ -415,7 +413,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         AppSection.Overview => $"Профиль: {ActiveProfileDisplayName} · {ActiveProfileDescription}",
         AppSection.Catalog => $"Показано {FilteredApps.Count} из {ProfileTotalCount} программ профиля {ActiveProfileShortLabel}",
         AppSection.Browsers => "Выбирайте нужные браузеры вручную — массовая автоустановка всех браузеров отключена",
-        AppSection.InstallCenter => $"Отметьте программы профиля {ActiveProfileShortLabel} и сформируйте последовательную очередь",
+        AppSection.InstallCenter => LocalizationService.Format("Отметьте программы профиля {0} и сформируйте последовательную очередь", ActiveProfileShortLabel),
         AppSection.InstallQueue => "Последовательное выполнение без принудительного закрытия запущенных установщиков",
         AppSection.InstallHistory => "Журнал всех запусков установщиков и Visual C++ Runtimes (Data/Logs/install-history.json)",
         AppSection.Sources => "Приоритет: Официальный сайт → SoftPortal (только вручную) → Локальный файл USB",
@@ -456,8 +454,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _profilesConfig.Profiles.FirstOrDefault(p => string.Equals(p.Key, ActiveProfileKey, StringComparison.OrdinalIgnoreCase));
 
     public string ActiveProfileDisplayName => LocalizationService.Translate(ActiveProfileDefinition?.DisplayName ?? "Все программы");
-    public string ActiveProfileShortLabel => LocalizationService.Translate(ActiveProfileDefinition?.ShortLabel ?? "ALL");
-    public string ActiveProfileDescription => LocalizationService.Translate(ActiveProfileDefinition?.Description ?? "Единый каталог: можно фильтровать по тегам Basic / Advanced.");
+    public string ActiveProfileShortLabel => LocalizationService.Translate((ActiveProfileDefinition?.ShortLabel ?? "ALL") switch
+    {
+        "ALL" => "ВСЕ", "Basic" => "Базовый", "Advanced" => "Продвинутый", var label => label
+    });
+    public string ActiveProfileDescription => LocalizationService.Translate((ActiveProfileDefinition?.Description ?? "Единый каталог: можно фильтровать по тегам Базовый / Продвинутый.").Replace("Единый каталог: можно фильтровать по тегам Basic / Advanced.", "Единый каталог: можно фильтровать по тегам Базовый / Продвинутый."));
     public string ActiveProfileAccentHex => ActiveProfileDefinition?.AccentHex ?? "#8B5CF6";
 
     // Catalog filter & search properties
@@ -511,7 +512,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    public string SortLabel => SortAscending ? "А–Я" : "Я–А";
+    public string SortLabel => LocalizationService.IsEnglish ? (SortAscending ? "A–Z" : "Z–A") : (SortAscending ? "А–Я" : "Я–А");
 
     public CatalogViewMode ViewMode
     {
@@ -689,7 +690,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             int browsers = IncludeSelectedBrowsersInInstall ? SelectedBrowsersCount : 0;
             int rt = IncludeVcRuntimesInInstall && !InstallableApps.Any(a => a.IsRuntime && a.IsInstallSelected) ? 1 : 0;
             int total = apps + browsers + rt;
-            return $"Выбрано: программ {apps} · браузеров {browsers}{(rt > 0 ? " · +VC++ Runtimes" : "")} (всего {total})";
+            return LocalizationService.Format("Выбрано: программ {0} · браузеров {1}{2} (всего {3})", apps, browsers, rt > 0 ? " · +VC++ Runtimes" : "", total);
         }
     }
 
@@ -885,7 +886,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public string TweakerStatusBadgeText
     {
-        get => _tweakerStatusBadgeText;
+        get => LocalizationService.Translate(_tweakerStatusBadgeText);
         private set => SetProperty(ref _tweakerStatusBadgeText, value);
     }
 
@@ -897,13 +898,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public string TweakerStatusSummary
     {
-        get => _tweakerStatusSummary;
+        get => LocalizationService.Translate(_tweakerStatusSummary);
         private set => SetProperty(ref _tweakerStatusSummary, value);
     }
 
     public string TweakerLastResultSummary
     {
-        get => _tweakerLastResultSummary;
+        get => LocalizationService.Translate(_tweakerLastResultSummary);
         private set
         {
             if (SetProperty(ref _tweakerLastResultSummary, value))
@@ -927,12 +928,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    public bool IsTweakerDangerZoneVisible
-    {
-        get => _isTweakerDangerZoneVisible;
-        private set => SetProperty(ref _isTweakerDangerZoneVisible, value);
-    }
-
     public string TweakerDiagnosticsOutput
     {
         get => _tweakerDiagnosticsOutput;
@@ -941,13 +936,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public string TweakerOperationSummary
     {
-        get => _tweakerOperationSummary;
+        get => LocalizationService.Translate(_tweakerOperationSummary);
         private set => SetProperty(ref _tweakerOperationSummary, value);
     }
 
     public string TweakerBackupCountText
     {
-        get => _tweakerBackupCountText;
+        get => LocalizationService.Translate(_tweakerBackupCountText);
         private set => SetProperty(ref _tweakerBackupCountText, value);
     }
 
@@ -1046,7 +1041,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public string DriveVolumeLabel
     {
-        get => _driveVolumeLabel;
+        get => LocalizationService.Translate(_driveVolumeLabel);
         private set => SetProperty(ref _driveVolumeLabel, value);
     }
 
@@ -1219,6 +1214,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public ICommand OpenVcLastLogCommand { get; }
 
     public ICommand RefreshScriptsCommand { get; }
+    public ICommand DeployDiagnosticScriptsCommand { get; }
     public ICommand OpenScriptItemFolderCommand { get; }
     public ICommand OpenScriptsFolderCommand { get; }
 
@@ -1236,8 +1232,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public ICommand EnableFirewallCommand { get; }
     public ICommand RunTweakerNetworkCheckCommand { get; }
     public ICommand OpenTweakerQuickSettingCommand { get; }
-    public ICommand RevealTweakerDangerZoneCommand { get; }
-    public ICommand HideTweakerDangerZoneCommand { get; }
 
     public ICommand RefreshCommand { get; }
     public ICommand OpenSettingsCommand { get; }
@@ -1269,10 +1263,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             string shortRoot = info.DriveRoot.TrimEnd('\\', '/');
             DriveBadgeText = $"{shortRoot} · {info.FileSystem}";
             DriveHeaderText = info.StatusText;
-            DriveFreeText = ByteSizeFormatter.Format(info.FreeBytes);
-            DriveTotalText = ByteSizeFormatter.Format(info.TotalBytes);
-            DriveSpaceText = string.Format(
-                CultureInfo.GetCultureInfo("ru-RU"),
+            DriveFreeText = LocalizationService.FormatBytes(info.FreeBytes);
+            DriveTotalText = LocalizationService.FormatBytes(info.TotalBytes);
+            DriveSpaceText = LocalizationService.Format(
                 "Свободно {0} из {1}",
                 DriveFreeText,
                 DriveTotalText);
@@ -1451,7 +1444,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
             ManageProfileFilterOptions.Clear();
             ManageProfileFilterOptions.Add(new ProfileFilterOption("All", "Все", isAll: true));
-            ManageProfileFilterOptions.Add(new ProfileFilterOption(ProfileKeys.Shared, "Shared"));
+            ManageProfileFilterOptions.Add(new ProfileFilterOption(ProfileKeys.Shared, "Общий"));
             foreach (var p in _profilesConfig.Profiles)
             {
                 ManageProfileFilterOptions.Add(new ProfileFilterOption(p.Key, p.DisplayName));
@@ -1573,7 +1566,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         // Install Center checklist for active profile (exclude browsers shown separately and System apps)
         InstallableApps.Clear();
         foreach (var card in profileCards
-            .Where(c => !c.IsBrowser && !c.IsSystemApp)
+            .Where(c => !c.IsBrowser && !c.IsSystemApp && !c.NeedsFileSelection)
             .OrderByDescending(c => c.HasInstaller || c.IsAvailable)
             .ThenBy(c => c.CategoryDisplayName, StringComparer.CurrentCultureIgnoreCase)
             .ThenBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase))
@@ -1637,6 +1630,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             {
                 query = query.Where(c => c.IsMissing);
             }
+            else if (string.Equals(SelectedTypeFilter, "NeedsSelection", StringComparison.OrdinalIgnoreCase))
+            {
+                query = query.Where(c => c.NeedsFileSelection);
+            }
             else if (Enum.TryParse<ProgramType>(SelectedTypeFilter, ignoreCase: true, out var pt))
             {
                 query = query.Where(c => c.ProgramType == pt);
@@ -1645,7 +1642,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         if (!_settings.ShowMissingApplications)
         {
-            query = query.Where(c => c.IsAvailable);
+            query = query.Where(c => !c.IsMissing);
         }
 
         if (!string.IsNullOrWhiteSpace(SearchQuery))
@@ -1741,7 +1738,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
 
         ManageApps.Clear();
-        foreach (var card in query.OrderBy(c => c.ProfileScopeLabel).ThenBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase))
+        foreach (var card in query.OrderBy(c => c.ProfileScopeKey).ThenBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase))
         {
             ManageApps.Add(card);
         }
@@ -1825,6 +1822,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (!CanUseCard(card)) return;
         ArgumentNullException.ThrowIfNull(card);
         if (!card.IsSystemApp && !MediaStillMatches()) return;
+        if (card.NeedsFileSelection || card.State == ProgramState.UpdateOnly) { OpenUsbDiagnostics(card); return; }
 
         if (VcRuntimesService.IsDedicatedRuntime(card.Entry))
         {
@@ -1848,6 +1846,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             targetExe = card.InstalledExecutablePath;
         }
 
+        AppEntry executionEntry = card.Entry;
+        UsbFileCandidate? selectedVersion = null;
+        if (!useInstalledBrowser && !ChooseInstallerVersionForCard(card, queue: false, out executionEntry, out selectedVersion)) return;
+        if (selectedVersion is not null) targetExe = selectedVersion.FullPath;
+
         string launchKey = $"app:{card.Entry.Id}:{targetExe ?? string.Empty}";
         if (!_activeLaunchKeys.Add(launchKey))
         {
@@ -1858,7 +1861,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         try
         {
             long mediaGeneration = _catalogGeneration;
-            string? resolvedLocalExecutable = ResolveLocalExecutable(card.Entry, targetExe);
+            string? resolvedLocalExecutable = ResolveLocalExecutable(executionEntry, targetExe);
             if (!string.IsNullOrWhiteSpace(targetExe) && string.IsNullOrWhiteSpace(resolvedLocalExecutable))
             {
                 ShowToast("Выбранный исполняемый файл недоступен. Обновите каталог.", "#F59E0B");
@@ -1895,7 +1898,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                         if (!copying || _disposed || mediaGeneration != _catalogGeneration ||
                             (progressClock.ElapsedMilliseconds < 250 && p.CopiedFiles != p.TotalFiles)) return;
                         progressClock.Restart();
-                        ShowToast($"Копирование Portable: {ByteSizeFormatter.Format(p.CopiedBytes)} / {ByteSizeFormatter.Format(p.TotalBytes)} ({p.CopiedFiles}/{p.TotalFiles})", "#22D3EE");
+                        ShowToast($"Копирование Portable: {LocalizationService.FormatBytes(p.CopiedBytes)} / {LocalizationService.FormatBytes(p.TotalBytes)} ({p.CopiedFiles}/{p.TotalFiles})", "#22D3EE");
                     });
                     using var copyCts = new CancellationTokenSource();
                     _activePortableCopies.Add(launchKey, copyCts);
@@ -1936,8 +1939,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 return;
             }
 
+            if (selectedVersion is not null && !UsbCatalogDiagnostics.IsCurrentVersionFile(selectedVersion))
+            {
+                ShowToast(LocalizationService.IsEnglish ? "The selected installer changed. Choose it again." : "Выбранный установщик изменился. Выберите его заново.", "#F59E0B");
+                return;
+            }
+
             LaunchResult result = _launcher.Launch(
-                card.Entry,
+                executionEntry,
                 forceRunAsAdmin: forceAdmin,
                 overrideExecutablePath: targetExe,
                 workingDirectoryOverride: workingDirectoryOverride);
@@ -2008,6 +2017,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (!CanUseCard(card)) return;
         ArgumentNullException.ThrowIfNull(card);
         if (!card.IsSystemApp && !MediaStillMatches()) return;
+
         if (VcRuntimesService.IsDedicatedRuntime(card.Entry))
         {
             ActiveSection = AppSection.VcRuntimes;
@@ -2097,6 +2107,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (!CanUseCard(card)) return;
         ArgumentNullException.ThrowIfNull(card);
         if (!card.IsSystemApp && !MediaStillMatches()) return;
+
         card.RefreshAvailability(_availability);
         string? selectFile = card.ResolvedPath is not null && File.Exists(card.ResolvedPath) ? card.ResolvedPath : null;
         string? folder = selectFile is not null
@@ -2300,6 +2311,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (!CanUseCard(card)) return;
         ArgumentNullException.ThrowIfNull(card);
         if (!card.IsSystemApp && !MediaStillMatches()) return;
+
         long mediaGeneration = _catalogGeneration;
         card.IsVerifying = true;
         try
@@ -2328,7 +2340,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
             var detail = new StringBuilder();
             detail.AppendLine($"Файл: {file}");
-            detail.AppendLine($"Размер: {ByteSizeFormatter.Format(res.FileSizeBytes)}");
+            detail.AppendLine($"Размер: {LocalizationService.FormatBytes(res.FileSizeBytes)}");
             detail.AppendLine($"SHA-256: {res.ActualSha256}");
             if (!string.IsNullOrWhiteSpace(res.ExpectedSha256))
             {
@@ -2518,7 +2530,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
-        bool added = EnqueueCardIfNotQueued(card);
+        if (card.NeedsFileSelection || card.State == ProgramState.UpdateOnly) { OpenUsbDiagnostics(card); return; }
+        if (!MediaStillMatches() || !ChooseInstallerVersionForCard(card, queue: true, out AppEntry executionEntry, out UsbFileCandidate? selectedVersion)) return;
+        bool added = EnqueueCardIfNotQueued(card, executionEntry, selectedVersion);
         NotifyQueueChanged();
         ShowToast(added
             ? $"Добавлено в очередь: {card.Name}"
@@ -2565,7 +2579,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             : $"Все выбранные элементы уже в очереди ({QueueItems.Count}).", "#10B981");
     }
 
-    private bool EnqueueCardIfNotQueued(AppCardViewModel card)
+    private bool EnqueueCardIfNotQueued(AppCardViewModel card, AppEntry? executionEntry = null, UsbFileCandidate? selectedVersion = null)
     {
         if (QueueItems.Any(q => string.Equals(q.Model.Entry.Id, card.Id, StringComparison.OrdinalIgnoreCase) &&
                                 q.Status is InstallItemStatus.Queued or InstallItemStatus.Running))
@@ -2575,10 +2589,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         var item = new InstallQueueItem
         {
-            Entry = card.Entry.Clone(),
+            Entry = (executionEntry ?? card.Entry).Clone(),
             ProfileKey = ActiveProfileKey,
-            OverrideExecutableRelativePath = card.IsPackageApp ? card.SelectedPackageExecutable : card.InstallerRelativePath,
-            UseSilentMode = PreferSilentInstall && card.SupportsSilentInstall,
+            OverrideExecutableRelativePath = selectedVersion?.FullPath ?? (card.IsPackageApp ? card.SelectedPackageExecutable : card.InstallerRelativePath),
+            SelectedVersionFile = selectedVersion,
+            UseSilentMode = selectedVersion is null && PreferSilentInstall && card.SupportsSilentInstall,
             RunAsAdmin = card.RunAsAdmin
         };
 
@@ -2608,7 +2623,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             string mode = (PreferSilentInstall || q.UseSilentMode) && q.SupportsSilent
                 ? $"Silent: {q.Model.Entry.SilentArguments}"
                 : "Interactive";
-            preview.AppendLine($"• {q.Name} [{mode}]");
+            preview.AppendLine($"• {q.Name} [{mode}]" + (q.Model.SelectedVersionFile is { } selected ? $" — {Path.GetFileName(selected.FullPath)}" : ""));
         }
         if (pending > 12) preview.AppendLine($"... и ещё {pending - 12}");
         preview.AppendLine();
@@ -2997,7 +3012,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         string destPath = Path.Combine(targetFolder, probe.SuggestedFileName);
         string sizeDisplay = probe.ContentLengthBytes.HasValue
-            ? ByteSizeFormatter.Format(probe.ContentLengthBytes.Value)
+            ? LocalizationService.FormatBytes(probe.ContentLengthBytes.Value)
             : "неизвестен (сервер не передал Content-Length)";
 
         bool overwriteExisting = File.Exists(destPath);
@@ -3024,8 +3039,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             item.DownloadPercent = p.Percent ?? 0;
             item.StatusMessage = p.TotalBytes.HasValue
-                ? $"Загрузка: {ByteSizeFormatter.Format(p.BytesReceived)} / {ByteSizeFormatter.Format(p.TotalBytes.Value)} ({p.Percent:0.#}%)"
-                : $"Загрузка: {ByteSizeFormatter.Format(p.BytesReceived)}...";
+                ? $"Загрузка: {LocalizationService.FormatBytes(p.BytesReceived)} / {LocalizationService.FormatBytes(p.TotalBytes.Value)} ({p.Percent:0.#}%)"
+                : $"Загрузка: {LocalizationService.FormatBytes(p.BytesReceived)}...";
         });
 
         try
@@ -3260,7 +3275,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 ? "Резервная копия: нет сохранённых записей"
                 : $"Резервная копия: {count} значений и служб, {adv} состояний питания";
             if (_tweakerService.HasLegacyBackup)
-                TweakerBackupCountText += ". Старый непривязанный бэкап сохранён отдельно.";
+                TweakerBackupCountText = _tweakerBackupCountText + ". Старый непривязанный бэкап сохранён отдельно.";
         }
         catch
         {
@@ -3293,7 +3308,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             try
             {
                 var fileInfo = new FileInfo(path);
-                TweakerScriptSizeText = ByteSizeFormatter.Format(fileInfo.Length);
+                TweakerScriptSizeText = LocalizationService.FormatBytes(fileInfo.Length);
                 const int maxPreviewChars = 60_000;
                 using var reader = new StreamReader(path, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
                 char[] buffer = new char[maxPreviewChars + 1];
@@ -3465,7 +3480,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         sb.AppendLine();
         sb.AppendLine($"Категория: {def.CategoryId}");
         sb.AppendLine($"Профиль: {(def.Scope == TweakerProfileScope.Common ? "Общий" : "Продвинутый")}");
-        sb.AppendLine($"Опасность: {(def.DangerLevel == TweakerDangerLevel.Dangerous ? "ОПАСНО / влияет на защиту" : "Обычный")}");
+        string impact = def.DangerLevel switch
+        {
+            TweakerDangerLevel.Dangerous => "Высокий — защита или восстановление",
+            TweakerDangerLevel.Confirm => "Зависит от системы — прочтите описание",
+            _ => "Обычное изменение настроек"
+        };
+        sb.AppendLine($"Влияние: {impact}");
         if (def.RequiresRestart) sb.AppendLine("Требуется перезагрузка / выход из системы.");
         sb.AppendLine();
         if (apply)
@@ -3487,7 +3508,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             subtitle,
             sb.ToString().TrimEnd(),
             action,
-            "Отмена", isDanger: true);
+            "Отмена", isDanger: def.DangerLevel == TweakerDangerLevel.Dangerous);
     }
 
     private async Task ApplyRecommendedTweaksAsync()
@@ -3521,7 +3542,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private async Task ApplyAllSafeTweaksAsync()
     {
         if (!CanStartStorageOperation() ||
-            !_dialogs.ShowConfirm("Применить все безопасные твики?", "Будет изменено несколько системных настроек.", "Перед изменениями будет сохранён снимок; опасная группа не применяется.", "Применить", "Отмена", isDanger: true) ||
+            !_dialogs.ShowConfirm("Применить массовый профиль?", "Будет изменено несколько системных настроек.", "Перед изменениями будет сохранён снимок. В профиль входят только заранее отобранные совместимые действия; остальные остаются индивидуальными.", "Применить", "Отмена", isDanger: true) ||
             !CanStartStorageOperation()) return;
 
         IsTweakerBusy = true;
@@ -3529,7 +3550,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             var (applied, already, failed, skipped) = await Task.Run(() => _tweakerService.ApplyAllSafe());
             await RefreshTweakerStatesAsync();
-            string msg = $"Безопасные твики: применено {applied}, уже было {already}, ошибок {failed}, пропущено {skipped}.";
+            string msg = $"Массовый профиль: применено {applied}, уже было {already}, ошибок {failed}, пропущено {skipped}.";
             TweakerLastResultSummary = $"[{DateTime.Now:HH:mm:ss}] {msg}";
             TweakerOperationSummary = msg;
             _logger.Info("Tweaker", msg);
@@ -3538,7 +3559,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         catch (Exception ex)
         {
             _logger.Error("Tweaker", $"Ошибка массового применения твиков: {ex.Message}", ex);
-            _dialogs.ShowMessage("Ошибка", "Не удалось применить безопасные твики.", ex.Message, DialogTone.Error);
+            _dialogs.ShowMessage("Ошибка", "Не удалось применить массовый профиль.", ex.Message, DialogTone.Error);
         }
         finally
         {
@@ -3709,10 +3730,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    private void RevealTweakerDangerZone()
-    {
-        IsTweakerDangerZoneVisible = !IsTweakerDangerZoneVisible;
-    }
     private bool _bundledTweakerRunning;
 
     private async void RunTweaker()
@@ -3816,6 +3833,53 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void RefreshScripts() => _ = RefreshScriptsAsync();
 
+    internal void ReportDashboardPulse(int samples, double meanMs, int displaySamples, double displayMeanMs, bool cpu, bool ram, bool inventory)
+    {
+        // Only a one-time aggregate; never write hardware identifiers or 10 Hz logs.
+        _ = Task.Run(() => _logger.Info("Performance",
+            $"Dashboard pulse: {samples} samples; mean {meanMs:0.0} ms; displayed {displaySamples}, mean {displayMeanMs:0.0} ms; CPU={cpu}; RAM={ram}; inventory={inventory}."));
+    }
+
+    private bool _diagnosticScriptsDeploying;
+
+    private async Task DeployDiagnosticScriptsAsync()
+    {
+        if (!CanStartStorageOperation() || !MediaStillMatches()) return;
+        string directory = _paths.ScriptsDirectory;
+        if (!_dialogs.ShowConfirm("Копировать диагностические скрипты?",
+            $"В папку {directory} будут добавлены {BundledDiagnosticScripts.Names.Count} встроенных скриптов.",
+            "Скрипты предназначены для чтения сведений о системе; они не будут запущены. Существующие файлы останутся без изменений.",
+            "Копировать", "Отмена") || !CanStartStorageOperation() || !MediaStillMatches()) return;
+
+        string expectedRoot = _paths.ActiveStorageRoot;
+        if (_lastMediaStamp is not string expectedStamp) return;
+        long generation = _catalogGeneration;
+        _diagnosticScriptsDeploying = true;
+        RelayCommand.RaiseCanExecuteChanged();
+        try
+        {
+            bool MediaMatches() => Interlocked.Read(ref _catalogGeneration) == generation &&
+                string.Equals(expectedRoot, _paths.ActiveStorageRoot, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(expectedStamp, MediaStamp(_driveMonitor.GetStatus(includeDetails: false)), StringComparison.Ordinal);
+            var result = await Task.Run(() => BundledDiagnosticScripts.Deploy(directory, MediaMatches));
+            string message = $"Диагностические скрипты: скопировано {result.Copied}, сохранено существующих {result.AlreadyExists}.";
+            _logger.Info("Scripts", message);
+            ShowToast(message, "#10B981");
+        }
+        catch (Exception ex)
+        {
+            _logger.Warn("Scripts", $"Копирование остановлено: {ex.Message}");
+            _dialogs.ShowMessage("Копирование остановлено", "Уже скопированные файлы сохранены, существующие не перезаписывались.", ex.Message, DialogTone.Warning);
+        }
+        finally
+        {
+            _diagnosticScriptsDeploying = false;
+            RelayCommand.RaiseCanExecuteChanged();
+            RefreshScripts();
+            RefreshDriveStatus(checkAvailabilityOnReconnect: true);
+        }
+    }
+
     private void OpenScriptItemFolder(ScriptFileInfo? item)
     {
         if (item is null) return;
@@ -3891,6 +3955,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             ApplyActiveProfileState();
             SyncSourcesLinkedCards();
+            StartAsyncIconLoading(restartVersions: false);
         }
     }
 
@@ -4049,6 +4114,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         foreach (ProfileFilterOption option in ManageProfileFilterOptions) option.RefreshLocalizedProperties();
         foreach (AppCardViewModel card in _allCards) card.RefreshLocalizedProperties();
         foreach (InstallQueueItemViewModel item in QueueItems) item.RefreshLocalizedProperties();
+        foreach (SourceItemViewModel source in Sources) source.RefreshLocalizedProperties();
+        foreach (CatalogCategoryGroup group in FilteredCategoryGroups) group.RefreshLocalizedProperties();
+        foreach (TweakerItemViewModel tweak in AllTweakerItems()) tweak.RefreshLocalizedProperties();
+        OnPropertyChanged(string.Empty);
+        RefreshDriveStatus(checkAvailabilityOnReconnect: false);
     }
 
     private void OnLoggerEntryLogged(object? sender, LogEntry entry)

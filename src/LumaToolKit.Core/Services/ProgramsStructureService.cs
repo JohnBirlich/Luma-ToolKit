@@ -167,7 +167,7 @@ public sealed class ProgramsStructureService : IProgramsStructureService
                 freeSpaceBytes: launcherDriveMeta?.FreeSpaceBytes ?? 0,
                 isLauncherDrive: true,
                 apps: appList,
-                createProgramsIfMissing: includeLauncherRootEvenIfMissing,
+                createProgramsIfMissing: false, // Include the launcher in results; never create its folders during discovery.
                 autoCreateMissing: autoCreateMissingOnExistingPrograms,
                 createGuideFile: createGuideFile));
         }

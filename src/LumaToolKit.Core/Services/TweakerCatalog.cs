@@ -176,6 +176,24 @@ public static class TweakerCatalog
             new RegistryTweakEntry { Path = @"HKCU:\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\InprocServer32", Name = "", Kind = TweakerRegistryValueKind.String, OnValue = "", OffAction = TweakerOffAction.RestoreOriginalOrRemove, OffKind = TweakerRegistryValueKind.String }));
         list.Add(Reg("snap_assist_flyout","Отключить Snap Layouts при наведении на разворот","Меняет поведение привязки окон в Windows 11; остальные способы Snap остаются","explorer",TweakerProfileScope.Advanced,true,false,false,22000,
             DRestoreSet(@"HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced","EnableSnapAssistFlyout",0,1)));
+        // Individually selected, reversible Windows UI preferences. They are never bulk-applied.
+        list.Add(Reg("taskbar_end_task","Windows 11: пункт «Завершить задачу»","Добавляет команду завершения задачи в контекстное меню панели задач; принудительное завершение может потерять несохранённую работу. Доступность зависит от сборки.","explorer",TweakerProfileScope.Advanced,true,false,false,22631,
+            DRestoreRemove(@"HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced\TaskbarDeveloperSettings","TaskbarEndTask",1)));
+        list.Add(Reg("taskbar_left_alignment","Windows 11: выравнивание панели задач влево","Меняет расположение кнопок; может потребоваться повторный вход в систему.","explorer",TweakerProfileScope.Common,true,false,false,22000,
+            DRestoreRemove(@"HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced","TaskbarAl",0)));
+        list.Add(Reg("hide_task_view_button","Скрыть кнопку «Представление задач»","Меняет только кнопку панели задач; сочетание Win+Tab остаётся доступным.","explorer",TweakerProfileScope.Common,true,false,false,null,
+            DRestoreRemove(@"HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced","ShowTaskViewButton",0)));
+        list.Add(Reg("disable_window_snap","Отключить привязку окон","Отключает привязку окон Windows, а не только меню Snap Layouts. Может потребоваться повторный вход в систему.","explorer",TweakerProfileScope.Common,true,false,false,null,
+            SRestoreRemove(@"HKCU:\Control Panel\Desktop","WindowArrangementActive","0")));
+        list.Add(Reg("show_empty_drives","Показывать пустые съёмные диски","Отображает в Проводнике пустые слоты носителей; не меняет разделы и не выполняет монтаж.","explorer",TweakerProfileScope.Common,true,false,false,null,
+            DRestoreRemove(@"HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced","HideDrivesWithNoMedia",0)));
+        list.Add(Reg("restore_explorer_windows","Восстанавливать окна Проводника при входе","Открывает предыдущие окна Проводника при повторном входе в систему.","explorer",TweakerProfileScope.Common,true,false,false,null,
+            DRestoreRemove(@"HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced","PersistBrowsers",1)));
+        list.Add(Reg("desktop_this_pc","Показать значок «Этот компьютер»","Добавляет штатный значок на рабочий стол, не создавая и не удаляя пользовательские файлы.","explorer",TweakerProfileScope.Common,true,false,false,null,
+            DRestoreRemove(@"HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\HideDesktopIcons\NewStartPanel","{20D04FE0-3AEA-1069-A2D8-08002B30309D}",0)));
+        list.Add(Reg("bsod_details","Подробности системного сбоя","Запрашивает отображение дополнительных параметров при системном сбое. Не предотвращает сбои; поддержка зависит от версии Windows.","system",TweakerProfileScope.Advanced,true,false,true,null,
+            DRestoreRemove(@"HKLM:\SYSTEM\CurrentControlSet\Control\CrashControl","DisplayParameters",1),
+            DRestoreRemove(@"HKLM:\SYSTEM\CurrentControlSet\Control\CrashControl","DisableEmoticon",1)));
         list.Add(Reg("xbox_game_dvr","Игровая запись Xbox Game Bar / Game DVR","Выключает фоновую запись и захват клипов; саму Game Bar не удаляет","gaming",TweakerProfileScope.Common,false,true,false,null,
             D(@"HKCU:\System\GameConfigStore","GameDVR_Enabled",0,1),
             D(@"HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR","AppCaptureEnabled",0,1)));

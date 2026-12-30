@@ -1,0 +1,305 @@
+<UserControl x:Class="LumaToolKit.Views.Pages.SystemDashboard" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <UserControl.Resources>
+        <Style x:Key="Card" TargetType="Border" BasedOn="{StaticResource StatCardBorderStyle}">
+            <Setter Property="Padding" Value="10,9" />
+            <Setter Property="Margin" Value="4" />
+        </Style>
+        <Style x:Key="Head" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="15" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource BrushTextPrimary}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style x:Key="Label" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource BrushTextMuted}" />
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style x:Key="Value" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource BrushTextPrimary}" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+    </UserControl.Resources>
+    <StackPanel Margin="0,0,0,14">
+        <DockPanel Margin="4,0,4,7">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock Text="ОЗУ 100 мс · ЦП / ГП 1 с" Foreground="{DynamicResource BrushTextMuted}" FontSize="11" VerticalAlignment="Center" Margin="0,0,8,0" />
+                <Button x:Name="SensorToggle" Style="{StaticResource SecondaryButtonStyle}" Content="Аппаратные датчики" Click="ToggleHardwareSensors" Padding="8,4" ToolTip="{Binding Text, ElementName=HardwareStatus}" />
+            </StackPanel>
+            <TextBlock Text="Состояние компьютера" FontSize="19" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextPrimary}" />
+        </DockPanel>
+        <Grid x:Name="Cards" Margin="-4,0">
+            <Border x:Name="BrandCard" Style="{StaticResource Card}" MinHeight="130">
+                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <TextBlock x:Name="CpuBrand" Text="CPU" Foreground="{DynamicResource BrushTextPrimary}" FontSize="24" FontWeight="Bold" HorizontalAlignment="Center" />
+                    <TextBlock x:Name="CpuFamily" Text="—" Foreground="{DynamicResource BrushTextPrimary}" FontSize="30" FontWeight="Bold" HorizontalAlignment="Center" />
+                    <Border Background="{DynamicResource BrushAccentGradient}" Height="3" Margin="10,7" CornerRadius="1.5" />
+                    <TextBlock x:Name="WindowsName" Text="—" Style="{StaticResource Label}" HorizontalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" />
+                    <TextBlock x:Name="WindowsVersion" Text="—" Style="{StaticResource Label}" HorizontalAlignment="Center" />
+                </StackPanel>
+            </Border>
+            <Border x:Name="RamCard" Style="{StaticResource Card}" MinHeight="130">
+                <StackPanel>
+                    <DockPanel Margin="0,0,0,8">
+                        <Path DockPanel.Dock="Left" Data="M2,5 H22 V17 H2 Z M5,8 H8 V14 H5 Z M10,8 H13 V14 H10 Z M15,8 H18 V14 H15 Z M5,17 V21 M10,17 V21 M15,17 V21 M20,17 V21" Stroke="{DynamicResource BrushTextPrimary}" StrokeThickness="1.5" StrokeLineJoin="Round" Width="20" Height="20" Stretch="Uniform" Margin="0,0,7,0" />
+                        <TextBlock DockPanel.Dock="Left" Text="ОЗУ" Style="{StaticResource Head}" Margin="0,0,6,0" />
+                        <Border />
+                    </DockPanel>
+                    <DockPanel Margin="0,2,0,2">
+                        <TextBlock DockPanel.Dock="Right" x:Name="MemoryLoad" Text="—" Style="{StaticResource Value}" Margin="6,0,0,0" />
+                        <TextBlock Text="Нагрузка" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis" />
+                    </DockPanel>
+                    <Border x:Name="MemoryBar" Height="8" Background="{DynamicResource BrushSurfacePressed}" CornerRadius="4" ClipToBounds="True" Margin="0,2,0,2">
+                        <Border Background="{DynamicResource BrushAccentGradient}" RenderTransformOrigin="0,0">
+                            <Border.RenderTransform>
+                                <ScaleTransform x:Name="MemoryFill" ScaleX="0" />
+                            </Border.RenderTransform>
+                        </Border>
+                    </Border>
+                    <DockPanel Margin="0,2,0,2">
+                        <TextBlock DockPanel.Dock="Right" x:Name="MemoryType" Text="—" Style="{StaticResource Value}" Margin="6,0,0,0" />
+                        <TextBlock Text="Тип памяти" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis" />
+                    </DockPanel>
+                    <DockPanel Margin="0,2,0,2">
+                        <TextBlock DockPanel.Dock="Right" x:Name="MemoryUsed" Text="—" Style="{StaticResource Value}" Margin="6,0,0,0" />
+                        <TextBlock Text="Занято" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis" />
+                    </DockPanel>
+                    <DockPanel Margin="0,2,0,2">
+                        <TextBlock DockPanel.Dock="Right" x:Name="MemoryFree" Text="—" Style="{StaticResource Value}" Margin="6,0,0,0" />
+                        <TextBlock Text="Свободно" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis" />
+                    </DockPanel>
+                </StackPanel>
+            </Border>
+            <Border x:Name="BoardCard" Style="{StaticResource Card}" MinHeight="130">
+                <StackPanel>
+                    <DockPanel Margin="0,0,0,8">
+                        <Path DockPanel.Dock="Left" Data="M3,2 H21 V22 H3 Z M6,5 H14 V13 H6 Z M17,5 V19 M6,16 H13 M6,19 H13" Stroke="{DynamicResource BrushTextPrimary}" StrokeThickness="1.5" StrokeLineJoin="Round" Width="20" Height="20" Stretch="Uniform" Margin="0,0,7,0" />
+                        <TextBlock DockPanel.Dock="Left" Text="Материнская плата" Style="{StaticResource Head}" Margin="0,0,6,0" />
+                        <TextBlock x:Name="BoardModel" Text="—" Style="{StaticResource Value}" FontSize="13" FontWeight="Normal" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                    </DockPanel>
+                    <DockPanel Margin="0,2,0,2">
+                        <TextBlock DockPanel.Dock="Right" x:Name="BiosVersion" Text="—" Style="{StaticResource Value}" Margin="6,0,0,0" />
+                        <TextBlock Text="Версия BIOS" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis" />
+                    </DockPanel>
+                    <DockPanel Margin="0,2,0,2">
+                        <TextBlock DockPanel.Dock="Right" x:Name="ProcessCount" Text="—" Style="{StaticResource Value}" Margin="6,0,0,0" />
+                        <TextBlock Text="Процессов" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis" />
+                    </DockPanel>
+                    <DockPanel Margin="0,2,0,2">
+                        <TextBlock DockPanel.Dock="Right" Text="—" Style="{StaticResource Value}" Margin="6,0,0,0" x:Name="BoardTemperature" />
+                        <TextBlock Text="Температура" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis" />
+                    </DockPanel>
+                    <DockPanel Margin="0,2,0,2">
+                        <TextBlock x:Name="Chipset" DockPanel.Dock="Right" Text="—" Style="{StaticResource Value}" Margin="6,0,0,0" />
+                        <TextBlock Text="Чипсет" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis" />
+                    </DockPanel>
+                </StackPanel>
+            </Border>
+            <Border x:Name="CpuCard" Style="{StaticResource Card}" MinHeight="220">
+                <StackPanel>
+                    <DockPanel Margin="0,0,0,8">
+                        <Path DockPanel.Dock="Left" Data="M6,6 H18 V18 H6 Z M9,9 H15 V15 H9 Z M9,2 V6 M15,2 V6 M9,18 V22 M15,18 V22 M2,9 H6 M2,15 H6 M18,9 H22 M18,15 H22" Stroke="{DynamicResource BrushTextPrimary}" StrokeThickness="1.5" StrokeLineJoin="Round" Width="20" Height="20" Stretch="Uniform" Margin="0,0,7,0" />
+                        <TextBlock DockPanel.Dock="Left" Text="ЦП" Style="{StaticResource Head}" Margin="0,0,6,0" />
+                        <TextBlock x:Name="CpuModel" Text="—" Style="{StaticResource Value}" FontSize="13" FontWeight="Normal" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                    </DockPanel>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="150" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <Grid Width="145" Height="145" HorizontalAlignment="Center">
+                                <Viewbox Stretch="Uniform">
+                                    <Grid Width="110" Height="110">
+                                        <Path Data="M 19,89 A 47,47 0 1 1 91,89" Stroke="{DynamicResource BrushSurfacePressed}" StrokeThickness="10" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                        <Path x:Name="CpuArc" Stroke="{DynamicResource BrushAccentGradient}" StrokeThickness="10" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                        <TextBlock x:Name="CpuLoad" Text="—" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource BrushTextPrimary}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        <TextBlock Text="Нагрузка" Foreground="{DynamicResource BrushTextMuted}" FontSize="11" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,5" />
+                                    </Grid>
+                                </Viewbox>
+                            </Grid>
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Margin="8,0,0,0">
+                            <DockPanel Margin="0,2,0,2">
+                                <TextBlock DockPanel.Dock="Right" x:Name="CpuCores" Text="—" Style="{StaticResource Value}" Margin="6,0,0,0" />
+                                <TextBlock Text="Ядра / потоки" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis" />
+                            </DockPanel>
+                            <Border Height="6" CornerRadius="3" Background="{DynamicResource BrushSurfacePressed}" Margin="0,4,0,1" />
+                            <DockPanel Margin="0,2,0,2">
+                                <TextBlock DockPanel.Dock="Right" Text="—" Style="{StaticResource Value}" Margin="6,0,0,0" x:Name="CpuTemperature" />
+                                <TextBlock Text="Температура" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis" />
+                            </DockPanel>
+                            <Border Height="6" CornerRadius="3" Background="{DynamicResource BrushSurfacePressed}" Margin="0,4,0,1" />
+                            <DockPanel Margin="0,2,0,2">
+                                <TextBlock DockPanel.Dock="Right" x:Name="CpuClock" Text="—" Style="{StaticResource Value}" Margin="6,0,0,0" />
+                                <TextBlock Text="Частота" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis" />
+                            </DockPanel>
+                            <Border Height="6" CornerRadius="3" Background="{DynamicResource BrushSurfacePressed}" Margin="0,4,0,1" />
+                            <DockPanel Margin="0,2,0,2">
+                                <TextBlock DockPanel.Dock="Right" Text="—" Style="{StaticResource Value}" Margin="6,0,0,0" x:Name="CpuFan" />
+                                <TextBlock Text="Вентилятор" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis" />
+                            </DockPanel>
+                        </StackPanel>
+                    </Grid>
+                    <TextBlock Text="История нагрузки" Style="{StaticResource Label}" Margin="0,4,0,3" />
+                    <Border Background="{DynamicResource BrushSurfacePressed}" BorderBrush="{DynamicResource BrushBorderSubtle}" BorderThickness="1" Height="33" ClipToBounds="True">
+                        <Grid>
+                            <UniformGrid Rows="3">
+                                <Border BorderBrush="{DynamicResource BrushBorderSubtle}" BorderThickness="0,0,0,1" />
+                                <Border BorderBrush="{DynamicResource BrushBorderSubtle}" BorderThickness="0,0,0,1" />
+                                <Border />
+                            </UniformGrid>
+                            <Viewbox Stretch="Fill" Margin="2">
+                                <Canvas Width="100" Height="40">
+                                    <Path x:Name="CpuHistory" Stroke="{DynamicResource BrushAccentGradient}" StrokeThickness="1.1" />
+                                </Canvas>
+                            </Viewbox>
+                        </Grid>
+                    </Border>
+                </StackPanel>
+            </Border>
+            <Border x:Name="GpuCard" Style="{StaticResource Card}" MinHeight="220">
+                <StackPanel>
+                    <DockPanel Margin="0,0,0,8">
+                        <Path DockPanel.Dock="Left" Data="M3,5 H21 V18 H3 Z M7,11 A3,3 0 1 0 13,11 A3,3 0 1 0 7,11 M15,9 H18 M15,13 H18 M6,18 V21 M18,18 V21" Stroke="{DynamicResource BrushTextPrimary}" StrokeThickness="1.5" StrokeLineJoin="Round" Width="20" Height="20" Stretch="Uniform" Margin="0,0,7,0" />
+                        <TextBlock DockPanel.Dock="Left" Text="ГП" Style="{StaticResource Head}" Margin="0,0,6,0" />
+                        <TextBlock x:Name="GpuModel" Text="—" Style="{StaticResource Value}" FontSize="13" FontWeight="Normal" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                    </DockPanel>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="150" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <Grid Width="145" Height="145" HorizontalAlignment="Center">
+                                <Viewbox Stretch="Uniform">
+                                    <Grid Width="110" Height="110">
+                                        <Path Data="M 19,89 A 47,47 0 1 1 91,89" Stroke="{DynamicResource BrushSurfacePressed}" StrokeThickness="10" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                        <Path x:Name="GpuArc" Stroke="{DynamicResource BrushAccentGradient}" StrokeThickness="10" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                        <TextBlock x:Name="GpuLoad" Text="—" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource BrushTextPrimary}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        <TextBlock Text="Нагрузка" Foreground="{DynamicResource BrushTextMuted}" FontSize="11" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,5" />
+                                    </Grid>
+                                </Viewbox>
+                            </Grid>
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Margin="8,0,0,0">
+                            <DockPanel Margin="0,2,0,2">
+                                <TextBlock DockPanel.Dock="Right" x:Name="GpuMemory" Text="—" Style="{StaticResource Value}" Margin="6,0,0,0" />
+                                <TextBlock Text="VRAM" ToolTip="Выделенная видеопамять" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis" />
+                            </DockPanel>
+                            <Border Height="6" CornerRadius="3" Background="{DynamicResource BrushSurfacePressed}" Margin="0,4,0,1" />
+                            <DockPanel Margin="0,2,0,2">
+                                <TextBlock DockPanel.Dock="Right" Text="—" Style="{StaticResource Value}" Margin="6,0,0,0" x:Name="GpuTemperature" />
+                                <TextBlock Text="Температура" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis" />
+                            </DockPanel>
+                            <Border Height="6" CornerRadius="3" Background="{DynamicResource BrushSurfacePressed}" Margin="0,4,0,1" />
+                            <DockPanel Margin="0,2,0,2">
+                                <TextBlock DockPanel.Dock="Right" Text="—" Style="{StaticResource Value}" Margin="6,0,0,0" x:Name="GpuClock" />
+                                <TextBlock Text="Частота" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis" />
+                            </DockPanel>
+                            <Border Height="6" CornerRadius="3" Background="{DynamicResource BrushSurfacePressed}" Margin="0,4,0,1" />
+                            <DockPanel Margin="0,2,0,2">
+                                <TextBlock DockPanel.Dock="Right" Text="—" Style="{StaticResource Value}" Margin="6,0,0,0" x:Name="GpuFan" />
+                                <TextBlock Text="Вентилятор" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis" />
+                            </DockPanel>
+                        </StackPanel>
+                    </Grid>
+                    <TextBlock Text="FPS" Style="{StaticResource Label}" HorizontalAlignment="Left" Margin="0,4,0,3" />
+                    <TextBlock x:Name="FrameRate" Text="—" Style="{StaticResource Value}" />
+                </StackPanel>
+            </Border>
+            <Border x:Name="StorageCard" Style="{StaticResource Card}" MinHeight="126">
+                <StackPanel>
+                    <DockPanel Margin="0,0,0,8">
+                        <Path DockPanel.Dock="Left" Data="M4,3 H20 L22,8 V21 H2 V8 Z M2,8 H22 M2,14 H22 M6,11 H8 M6,17 H8" Stroke="{DynamicResource BrushTextPrimary}" StrokeThickness="1.5" StrokeLineJoin="Round" Width="20" Height="20" Stretch="Uniform" Margin="0,0,7,0" />
+                        <TextBlock DockPanel.Dock="Left" Text="Накопители" Style="{StaticResource Head}" Margin="0,0,6,0" />
+                        <Border />
+                    </DockPanel>
+                    <StackPanel x:Name="StorageRows" />
+                </StackPanel>
+            </Border>
+            <Border x:Name="PowerCard" Style="{StaticResource Card}" MinHeight="126">
+                <StackPanel>
+                    <DockPanel Margin="0,0,0,8">
+                        <Path DockPanel.Dock="Left" Data="M13,2 L4,14 H11 L10,22 L20,9 H13 Z" Stroke="{DynamicResource BrushTextPrimary}" StrokeThickness="1.5" StrokeLineJoin="Round" Width="20" Height="20" Stretch="Uniform" Margin="0,0,7,0" />
+                        <TextBlock DockPanel.Dock="Left" Text="Питание" Style="{StaticResource Head}" Margin="0,0,6,0" />
+                        <Border />
+                    </DockPanel>
+                    <DockPanel Margin="0,2,0,2">
+                        <TextBlock DockPanel.Dock="Right" Text="—" Style="{StaticResource Value}" Margin="6,0,0,0" x:Name="CpuPower" />
+                        <TextBlock Text="ЦП, Вт" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis" />
+                    </DockPanel>
+                    <DockPanel Margin="0,2,0,2">
+                        <TextBlock DockPanel.Dock="Right" Text="—" Style="{StaticResource Value}" Margin="6,0,0,0" x:Name="GpuPower" />
+                        <TextBlock Text="ГП, Вт" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis" />
+                    </DockPanel>
+                    <DockPanel Margin="0,2,0,2">
+                        <TextBlock DockPanel.Dock="Right" Text="—" Style="{StaticResource Value}" Margin="6,0,0,0" x:Name="CpuVoltage" />
+                        <TextBlock Text="ЦП, В" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis" />
+                    </DockPanel>
+                    <DockPanel Margin="0,2,0,2">
+                        <TextBlock DockPanel.Dock="Right" Text="—" Style="{StaticResource Value}" Margin="6,0,0,0" x:Name="GpuVoltage" />
+                        <TextBlock Text="ГП, В" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis" />
+                    </DockPanel>
+                </StackPanel>
+            </Border>
+            <Border x:Name="NetworkCard" Style="{StaticResource Card}" MinHeight="126">
+                <StackPanel>
+                    <DockPanel Margin="0,0,0,8">
+                        <Path DockPanel.Dock="Left" Data="M2,8 Q12,-1 22,8 M5,12 Q12,5 19,12 M8,16 Q12,12 16,16 M12,19 L12,21" Stroke="{DynamicResource BrushTextPrimary}" StrokeThickness="1.5" StrokeLineJoin="Round" Width="20" Height="20" Stretch="Uniform" Margin="0,0,7,0" />
+                        <TextBlock DockPanel.Dock="Left" Text="Сеть" Style="{StaticResource Head}" Margin="0,0,6,0" />
+                        <Border />
+                    </DockPanel>
+                    <DockPanel Margin="0,2,0,2">
+                        <TextBlock DockPanel.Dock="Right" x:Name="NetworkDown" Text="—" Style="{StaticResource Value}" Margin="6,0,0,0" />
+                        <TextBlock Text="Получение" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis" />
+                    </DockPanel>
+                    <Border Background="{DynamicResource BrushSurfacePressed}" BorderBrush="{DynamicResource BrushBorderSubtle}" BorderThickness="1" Height="22" ClipToBounds="True">
+                        <Grid>
+                            <UniformGrid Rows="3">
+                                <Border BorderBrush="{DynamicResource BrushBorderSubtle}" BorderThickness="0,0,0,1" />
+                                <Border BorderBrush="{DynamicResource BrushBorderSubtle}" BorderThickness="0,0,0,1" />
+                                <Border />
+                            </UniformGrid>
+                            <Viewbox Stretch="Fill" Margin="2">
+                                <Canvas Width="100" Height="40">
+                                    <Path x:Name="NetworkDownHistory" Stroke="{DynamicResource BrushAccentGradient}" StrokeThickness="1.1" />
+                                </Canvas>
+                            </Viewbox>
+                        </Grid>
+                    </Border>
+                    <DockPanel Margin="0,2,0,2">
+                        <TextBlock DockPanel.Dock="Right" x:Name="NetworkUp" Text="—" Style="{StaticResource Value}" Margin="6,0,0,0" />
+                        <TextBlock Text="Отправка" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis" />
+                    </DockPanel>
+                    <Border Background="{DynamicResource BrushSurfacePressed}" BorderBrush="{DynamicResource BrushBorderSubtle}" BorderThickness="1" Height="22" ClipToBounds="True">
+                        <Grid>
+                            <UniformGrid Rows="3">
+                                <Border BorderBrush="{DynamicResource BrushBorderSubtle}" BorderThickness="0,0,0,1" />
+                                <Border BorderBrush="{DynamicResource BrushBorderSubtle}" BorderThickness="0,0,0,1" />
+                                <Border />
+                            </UniformGrid>
+                            <Viewbox Stretch="Fill" Margin="2">
+                                <Canvas Width="100" Height="40">
+                                    <Path x:Name="NetworkUpHistory" Stroke="{DynamicResource BrushCyanSoft}" StrokeThickness="1.1" />
+                                </Canvas>
+                            </Viewbox>
+                        </Grid>
+                    </Border>
+                </StackPanel>
+            </Border>
+        </Grid>
+        <DockPanel Margin="4,6,4,0">
+            <TextBlock x:Name="HardwareStatus" Text="Датчики выключены" Foreground="{DynamicResource BrushTextMuted}" FontSize="11" VerticalAlignment="Center" Margin="10,0,0,0" DockPanel.Dock="Right" />
+            <TextBlock DockPanel.Dock="Right" Text="— : Нет данных" Foreground="{DynamicResource BrushTextMuted}" FontSize="11" />
+            <StackPanel Orientation="Horizontal">
+                <TextBlock Text="Твики" Foreground="{DynamicResource BrushTextMuted}" FontSize="11" />
+                <TextBlock x:Name="TweaksTotal" Text="—" Foreground="{DynamicResource BrushTextPrimary}" FontSize="11" Margin="6,0" />
+                <TextBlock Text="Активно / проверено" Foreground="{DynamicResource BrushTextMuted}" FontSize="11" />
+                <TextBlock x:Name="TweaksActive" Text="—" Foreground="{DynamicResource BrushTextPrimary}" FontSize="11" Margin="6,0" />
+            </StackPanel>
+        </DockPanel>
+    </StackPanel>
+</UserControl>

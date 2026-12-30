@@ -1,3 +1,4 @@
+using LumaToolKit.Services;
 using System.Windows.Input;
 using System.Windows.Media;
 using LumaToolKit.Core.Models;
@@ -25,25 +26,35 @@ public sealed class TweakerItemViewModel : ObservableObject
 
     public TweakerDefinition Definition { get; }
 
+    public void RefreshLocalizedProperties()
+    {
+        OnPropertyChanged(nameof(Name));
+        OnPropertyChanged(nameof(Hint));
+        OnPropertyChanged(nameof(ScopeLabel));
+        OnPropertyChanged(nameof(RestartLabel));
+        OnPropertyChanged(nameof(MetaLabel));
+        OnPropertyChanged(nameof(StatusText));
+    }
+
     public string Id => Definition.Id;
-    public string Name => Definition.Name;
-    public string Hint => Definition.Hint;
+    public string Name => LocalizationService.Translate(Definition.Name);
+    public string Hint => LocalizationService.Translate(Definition.Hint);
     public string CategoryId => Definition.CategoryId;
     public TweakerProfileScope Scope => Definition.Scope;
     public TweakerDangerLevel DangerLevel => Definition.DangerLevel;
     public bool IsDangerous => Definition.DangerLevel == TweakerDangerLevel.Dangerous;
     public bool RequiresRestart => Definition.RequiresRestart;
     public bool BulkApply => Definition.BulkApply;
-    public string ScopeLabel => Scope == TweakerProfileScope.Common ? "Общий" : "Продвинутый";
-    public string RestartLabel => RequiresRestart ? "требует перезагрузку" : string.Empty;
+    public string ScopeLabel => LocalizationService.IsEnglish ? (Scope == TweakerProfileScope.Common ? "Common" : "Advanced") : (Scope == TweakerProfileScope.Common ? "Общий" : "Продвинутый");
+    public string RestartLabel => RequiresRestart ? LocalizationService.Translate("требует перезагрузку") : string.Empty;
     public string MetaLabel
     {
         get
         {
             var parts = new List<string>();
             parts.Add(ScopeLabel);
-            if (RequiresRestart) parts.Add("перезагрузка");
-            if (!BulkApply) parts.Add("только вручную");
+            if (RequiresRestart) parts.Add(LocalizationService.Translate("перезагрузка"));
+            if (!BulkApply) parts.Add(LocalizationService.Translate("только вручную"));
             return string.Join(" · ", parts);
         }
     }
@@ -113,7 +124,7 @@ public sealed class TweakerItemViewModel : ObservableObject
     public bool CanApply => !IsBusy && IsAvailable && IsApplied != true;
     public bool CanRestore => !IsBusy && _hasSnapshot;
 
-    public string StatusText => StatusDetail;
+    public string StatusText => string.Join(" · ", StatusDetail.Split(" · ").Select(LocalizationService.Translate));
 
     public Brush StatusColor => IsApplied switch
     {

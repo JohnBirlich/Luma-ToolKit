@@ -23,14 +23,14 @@
                                 Command="{Binding ClearInstallSelectionCommand}" Content="Снять выбор" />
                     </WrapPanel>
                     <Border HorizontalAlignment="Right" CornerRadius="6" Padding="9,4" Background="{DynamicResource BrushPurpleDim}" BorderBrush="{DynamicResource BrushPurpleDim}" BorderThickness="1">
-                        <TextBlock Text="{Binding ActiveProfileDisplayName, StringFormat='Профиль: {0}'}" Foreground="{DynamicResource BrushPurpleSoft}" FontSize="11" FontWeight="SemiBold" />
+                        <TextBlock Text="{Binding ActiveProfileDisplayName, Converter={StaticResource LocalizedFormatConverter}, ConverterParameter='Профиль: {0}'}" Foreground="{DynamicResource BrushPurpleSoft}" FontSize="11" FontWeight="SemiBold" />
                     </Border>
                 </Grid>
 
                 <WrapPanel VerticalAlignment="Center">
                     <CheckBox Style="{StaticResource ModernCheckBoxStyle}" Margin="0,0,18,0"
                               IsChecked="{Binding IncludeSelectedBrowsersInInstall, Mode=TwoWay}"
-                              Content="{Binding SelectedBrowsersCount, StringFormat='Добавить выбранные браузеры ({0})'}" />
+                              Content="{Binding SelectedBrowsersCount, Converter={StaticResource LocalizedFormatConverter}, ConverterParameter='Добавить выбранные браузеры ({0})'}" />
                     <CheckBox Style="{StaticResource ModernCheckBoxStyle}" Margin="0,0,18,0"
                               IsChecked="{Binding IncludeVcRuntimesInInstall, Mode=TwoWay}"
                               Content="Включить Visual C++ Runtimes (install_all.bat)" />
@@ -140,7 +140,7 @@
                             Content="Докачать выбранные" />
                     <Button Style="{StaticResource SecondaryButtonStyle}" Padding="12,8" Margin="0,0,8,0"
                             Command="{Binding NavigateCommand}" CommandParameter="InstallQueue"
-                            Content="{Binding QueueCount, StringFormat='Перейти к очереди ({0})'}" />
+                            Content="{Binding QueueCount, Converter={StaticResource LocalizedFormatConverter}, ConverterParameter='Перейти к очереди ({0})'}" />
                     <Button Style="{StaticResource PrimaryButtonStyle}" Padding="16,8"
                             Command="{Binding BuildQueueFromSelectionCommand}">
                         <StackPanel Orientation="Horizontal">

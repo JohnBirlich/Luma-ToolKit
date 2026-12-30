@@ -6,6 +6,29 @@ using System.Windows.Media;
 
 namespace LumaToolKit.Converters;
 
+public sealed class LocalizedTextConverter : IValueConverter
+{
+    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture) =>
+        LumaToolKit.Services.LocalizationService.Translate(value?.ToString());
+    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => Binding.DoNothing;
+}
+
+public sealed class LocalizedFormatConverter : IValueConverter
+{
+    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture) =>
+        LumaToolKit.Services.LocalizationService.Format(parameter?.ToString() ?? "{0}", value);
+    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => Binding.DoNothing;
+}
+
+public sealed class ResponsiveCardWidthConverter : IValueConverter
+{
+    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture) =>
+        LumaToolKit.Core.Utilities.ResponsiveCardLayout.GetSlotWidth(value is double width ? width : 0);
+
+    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) =>
+        Binding.DoNothing;
+}
+
 /// <summary>
 /// Converts bool to Visibility.Visible / Visibility.Collapsed.
 /// </summary>
@@ -247,4 +270,18 @@ public sealed class EqualsToVisibilityConverter : IValueConverter
 
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) =>
         Binding.DoNothing;
+}
+
+/// <summary>Resolves native vector sidebar tiles by the stable category key, not the current theme.</summary>
+public sealed class SidebarCategoryIconConverter : IValueConverter
+{
+    public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
+    {
+        var app = Application.Current;
+        if (app is null) return null;
+        return (value is string key ? app.TryFindResource("SidebarCategory" + key) as ImageSource : null)
+            ?? app.TryFindResource("SidebarCategoryOther") as ImageSource;
+    }
+
+    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => Binding.DoNothing;
 }

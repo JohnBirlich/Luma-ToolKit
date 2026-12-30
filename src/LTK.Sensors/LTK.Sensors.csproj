@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <DebugType>none</DebugType>
+    <Product>LTK.Sensors</Product>
+    <Description>LTK.Sensors</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.6" />
+    <Compile Include="..\LumaToolKit\Services\DashboardHardwareSensors.cs" />
+    <Compile Include="..\LumaToolKit\Services\DashboardHardwareReadings.cs" />
+    <Compile Include="..\LumaToolKit\Services\DashboardAdapter.cs" />
+    <Compile Include="..\LumaToolKit.Core\Utilities\DashboardMetrics.cs" />
+  </ItemGroup>
+</Project>

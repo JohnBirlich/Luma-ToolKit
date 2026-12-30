@@ -10,11 +10,11 @@ public static class ByteSizeFormatter
     private static readonly string[] Units = ["Б", "КБ", "МБ", "ГБ", "ТБ"];
     private static readonly CultureInfo DisplayCulture = CultureInfo.GetCultureInfo("ru-RU");
 
-    public static string Format(long bytes)
+    public static string Format(long bytes, bool english = false)
     {
         if (bytes <= 0)
         {
-            return "0 Б";
+            return english ? "0 B" : "0 Б";
         }
 
         double value = bytes;
@@ -33,6 +33,7 @@ public static class ByteSizeFormatter
             _ => value >= 100 ? "0.#" : "0.##"
         };
 
-        return $"{value.ToString(format, DisplayCulture)} {Units[unitIndex]}";
+        string[] englishUnits = ["B", "KB", "MB", "GB", "TB"];
+        return $"{value.ToString(format, english ? CultureInfo.GetCultureInfo("en-US") : DisplayCulture)} {(english ? englishUnits[unitIndex] : Units[unitIndex])}";
     }
 }

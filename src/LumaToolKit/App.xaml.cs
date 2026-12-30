@@ -27,6 +27,15 @@ public partial class App : Application
             new FrameworkPropertyMetadata(System.Windows.Markup.XmlLanguage.GetLanguage("ru-RU")));
         base.OnStartup(e);
         EventManager.RegisterClassHandler(
+            typeof(FrameworkElement),
+            FrameworkElement.LoadedEvent,
+            new RoutedEventHandler((sender, args) =>
+            {
+                if (sender is FrameworkElement element && ReferenceEquals(args.OriginalSource, element))
+                    LocalizationService.ApplyToElement(element);
+            }),
+            handledEventsToo: true);
+        EventManager.RegisterClassHandler(
             typeof(Window),
             FrameworkElement.LoadedEvent,
             new RoutedEventHandler((sender, args) =>

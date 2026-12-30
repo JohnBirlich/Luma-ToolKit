@@ -18,13 +18,13 @@
 
                     <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" VerticalAlignment="Center">
                         <Border CornerRadius="6" Padding="8,3" Margin="0,0,6,0" Background="{DynamicResource BrushSuccessDim}">
-                            <TextBlock Text="{Binding QueueSucceededCount, StringFormat='Успешно: {0}'}" Foreground="{DynamicResource BrushSuccess}" FontSize="11" FontWeight="SemiBold" />
+                            <TextBlock Text="{Binding QueueSucceededCount, Converter={StaticResource LocalizedFormatConverter}, ConverterParameter='Успешно: {0}'}" Foreground="{DynamicResource BrushSuccess}" FontSize="11" FontWeight="SemiBold" />
                         </Border>
                         <Border CornerRadius="6" Padding="8,3" Margin="0,0,6,0" Background="{DynamicResource BrushDangerDim}">
-                            <TextBlock Text="{Binding QueueFailedCount, StringFormat='Ошибок: {0}'}" Foreground="{DynamicResource BrushDangerSoft}" FontSize="11" FontWeight="SemiBold" />
+                            <TextBlock Text="{Binding QueueFailedCount, Converter={StaticResource LocalizedFormatConverter}, ConverterParameter='Ошибок: {0}'}" Foreground="{DynamicResource BrushDangerSoft}" FontSize="11" FontWeight="SemiBold" />
                         </Border>
                         <Border CornerRadius="6" Padding="8,3" Background="{DynamicResource BrushNeutralDim}">
-                            <TextBlock Text="{Binding QueueSkippedCount, StringFormat='Пропущено: {0}'}" Foreground="{DynamicResource BrushTextSecondary}" FontSize="11" FontWeight="SemiBold" />
+                            <TextBlock Text="{Binding QueueSkippedCount, Converter={StaticResource LocalizedFormatConverter}, ConverterParameter='Пропущено: {0}'}" Foreground="{DynamicResource BrushTextSecondary}" FontSize="11" FontWeight="SemiBold" />
                         </Border>
                     </StackPanel>
                 </Grid>
@@ -121,11 +121,11 @@
                                               IsChecked="{Binding UseSilentMode, Mode=TwoWay}"
                                               IsEnabled="{Binding SupportsSilent}"
                                               ToolTip="{Binding SilentArgsPreview}"
-                                              Content="Silent" VerticalAlignment="Center" />
+                                              Content="Тихо" VerticalAlignment="Center" />
 
                                     <CheckBox Grid.Column="3" Style="{StaticResource ModernCheckBoxStyle}" Margin="8,0"
                                               IsChecked="{Binding RunAsAdmin, Mode=TwoWay}"
-                                              Content="Admin" VerticalAlignment="Center" />
+                                              Content="Админ" VerticalAlignment="Center" />
 
                                     <StackPanel Grid.Column="4" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,10,0">
                                         <TextBlock Text="{Binding ExitCodeText}" FontFamily="{StaticResource AppMonoFontFamily}" FontSize="10.5"

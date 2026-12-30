@@ -8,6 +8,83 @@ public sealed class ThemeResourceDictionaryTests
     private static readonly string RepoRoot = FindRepoRoot();
 
     [Fact]
+    public void ApplicationBrandIconIncludesEveryWindowsSizeAndIsSharedAcrossShellSurfaces()
+    {
+        string appRoot = Path.Combine(RepoRoot, "src", "LumaToolKit");
+        byte[] icon = File.ReadAllBytes(Path.Combine(appRoot, "Assets", "luma.ico"));
+        byte[] png = File.ReadAllBytes(Path.Combine(appRoot, "Assets", "luma-256.png"));
+        Assert.Equal(0, System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(icon.AsSpan(0, 2)));
+        Assert.Equal(1, System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(icon.AsSpan(2, 2)));
+        int count = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(icon.AsSpan(4, 2));
+        Assert.Equal(9, count);
+        Assert.True(icon.Length >= 6 + count * 16);
+        var sizes = new List<int>();
+        for (int i = 0; i < count; i++)
+        {
+            int entry = 6 + i * 16;
+            int width = icon[entry] == 0 ? 256 : icon[entry];
+            int height = icon[entry + 1] == 0 ? 256 : icon[entry + 1];
+            Assert.Equal(width, height);
+            sizes.Add(width);
+            uint length = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(icon.AsSpan(entry + 8, 4));
+            uint offset = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(icon.AsSpan(entry + 12, 4));
+            Assert.True(length > 0 && offset >= 6 + count * 16 && (ulong)offset + length <= (ulong)icon.Length);
+        }
+        Assert.Equal(new[] { 16, 20, 24, 32, 40, 48, 64, 128, 256 }, sizes.Order());
+        Assert.Equal(256, System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(16, 4)));
+        Assert.Equal(256, System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(20, 4)));
+        Assert.Equal(6, png[25]); // RGBA, preserving the transparent corners.
+
+        var project = XDocument.Load(Path.Combine(appRoot, "LumaToolKit.csproj"));
+        Assert.Contains(project.Descendants(), e => e.Name.LocalName == "ApplicationIcon" && e.Value == @"Assets\luma.ico");
+        var window = XDocument.Load(Path.Combine(appRoot, "Views", "MainWindow.xaml"));
+        Assert.Equal("pack://application:,,,/Assets/luma.ico", (string?)window.Root!.Attribute("Icon"));
+        Assert.Contains(window.Descendants(), e => (string?)e.Attribute("Source") == "pack://application:,,,/Assets/luma-256.png");
+        string tray = File.ReadAllText(Path.Combine(appRoot, "Native", "TrayIconManager.cs"));
+        Assert.Contains("Environment.ProcessPath", tray, StringComparison.Ordinal);
+        Assert.Contains("PrivateExtractIconsW(processPath", tray, StringComparison.Ordinal);
+    }
+
+
+    [Fact]
+    public void SidebarIcons_CoverEveryCategoryAndAllActionsWithNativeVectors()
+    {
+        XNamespace xaml = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
+        XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
+        var iconFile = XDocument.Load(Path.Combine(RepoRoot, "src", "LumaToolKit", "Themes", "SidebarIcons.xaml"));
+        var icons = iconFile.Root!.Elements(xaml + "DrawingImage").ToDictionary(e => (string)e.Attribute(x + "Key")!);
+        foreach (var category in LumaToolKit.Core.Utilities.CategoryCatalog.AllSidebarCategories)
+        {
+            Assert.True(icons.ContainsKey("SidebarCategory" + category.Key), category.Key);
+        }
+
+        Assert.Equal(40, icons.Keys.Count(key => key.StartsWith("SidebarCategory", StringComparison.Ordinal)));
+        Assert.Equal(16, icons.Keys.Count(key => key.StartsWith("SidebarAction", StringComparison.Ordinal)));
+        Assert.All(icons.Values, icon =>
+        {
+            Assert.Contains(icon.Descendants(xaml + "RectangleGeometry"), rectangle =>
+                (string?)rectangle.Attribute("Rect") == "0,0,96,96");
+            Assert.True(icon.Descendants(xaml + "GeometryDrawing").Count() > 1);
+        });
+
+        var main = XDocument.Load(Path.Combine(RepoRoot, "src", "LumaToolKit", "Views", "MainWindow.xaml"));
+        var images = main.Descendants(xaml + "Image").Where(e =>
+            ((string?)e.Attribute("Source"))?.StartsWith("{StaticResource SidebarAction", StringComparison.Ordinal) == true).ToArray();
+        Assert.Equal(17, images.Length); // settings appears in both desktop and macOS sidebar.
+        foreach (var image in images)
+        {
+            string key = ((string)image.Attribute("Source")!)["{StaticResource ".Length..^1];
+            Assert.True(icons.ContainsKey(key), key);
+            Assert.Equal("20", (string?)image.Attribute("Width"));
+        }
+
+        Assert.Contains(main.Descendants(xaml + "Image"), e =>
+            (string?)e.Attribute("Source") == "{Binding Key, Converter={StaticResource SidebarCategoryIconConverter}}");
+        Assert.Contains(XDocument.Load(Path.Combine(RepoRoot, "src", "LumaToolKit", "App.xaml")).Descendants(), e =>
+            (string?)e.Attribute("Source") == "Themes/SidebarIcons.xaml");
+    }
+
+    [Fact]
     public void SidebarCategories_UseMainNavigationStyleAndKeepSelectionCommand()
     {
         string windowPath = Path.Combine(RepoRoot, "src", "LumaToolKit", "Views", "MainWindow.xaml");
@@ -53,6 +130,80 @@ public sealed class ThemeResourceDictionaryTests
             (string?)element.Attribute("Text") == "{Binding VersionInfoText}"));
         Assert.Equal(2, catalog.Descendants().Count(element => element.Name.LocalName == "Button" &&
             (string?)element.Attribute("Command") == "{Binding DataContext.VerifyAppFileCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"));
+    }
+
+    [Theory]
+    [InlineData("CatalogPage", 2)]
+    [InlineData("BrowsersPage", 2)]
+    [InlineData("OverviewPage", 1)]
+    public void AppIconsUseThemeIndependentImageAndFallback(string page, int count)
+    {
+        var document = XDocument.Load(Path.Combine(RepoRoot, "src", "LumaToolKit", "Views", "Pages", page + ".xaml"));
+        var images = document.Descendants().Where(element => element.Name.LocalName == "Image" &&
+            (string?)element.Attribute("Source") == "{Binding Icon}").ToArray();
+        Assert.Equal(count, images.Length);
+        foreach (var image in images)
+        {
+            Assert.Equal("{Binding HasIcon, Converter={StaticResource BoolToVisibilityConverter}}", (string?)image.Attribute("Visibility"));
+            var fallback = Assert.Single(image.Parent!.Elements(), element => element.Name.LocalName == "Path");
+            Assert.Equal("{Binding HasIcon, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Invert}",
+                (string?)fallback.Attribute("Visibility"));
+        }
+    }
+
+    [Fact]
+    public void SavingSettingsWithoutStorageChangeResumesIconLoading()
+    {
+        string source = File.ReadAllText(Path.Combine(RepoRoot, "src", "LumaToolKit", "ViewModels", "MainViewModel.cs"));
+        int begin = source.IndexOf("private void OpenSettings()", StringComparison.Ordinal);
+        int end = source.IndexOf("private void OpenLogs()", StringComparison.Ordinal);
+        Assert.True(begin >= 0 && end > begin);
+        string settings = source[begin..end];
+        Assert.Contains("SyncSourcesLinkedCards();", settings, StringComparison.Ordinal);
+        Assert.Contains("StartAsyncIconLoading(restartVersions: false);", settings, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void IconPublicationDoesNotWaitForIdleDispatcherPriority()
+    {
+        string card = File.ReadAllText(Path.Combine(RepoRoot, "src", "LumaToolKit", "ViewModels", "AppCardViewModel.cs"));
+        int begin = card.IndexOf("public async Task<(long ReadMs, long DispatchMs)> LoadIconAsync", StringComparison.Ordinal);
+        Assert.True(begin >= 0);
+        string icon = card[begin..];
+        Assert.Contains("DispatcherPriority.DataBind", icon, StringComparison.Ordinal);
+        Assert.DoesNotContain("DispatcherPriority.Background", icon, StringComparison.Ordinal);
+        string scheduler = File.ReadAllText(Path.Combine(RepoRoot, "src", "LumaToolKit", "ViewModels", "MainViewModel.CatalogRefresh.cs"));
+        int start = scheduler.IndexOf("private async Task LoadIconsAsync", StringComparison.Ordinal);
+        int end = scheduler.IndexOf("private void CancelDeferredCardLoading", StringComparison.Ordinal);
+        Assert.True(start >= 0 && end > start);
+        string workers = scheduler[start..end];
+        Assert.DoesNotContain("Dispatcher.Yield(DispatcherPriority.Background)", workers, StringComparison.Ordinal);
+        Assert.Contains("await Task.Delay(1)", workers, StringComparison.Ordinal);
+        Assert.Contains("Icon loading stages:", workers, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TweakerProtectionSectionIsAlwaysVisibleButBulkStillExcludesHighImpactChanges()
+    {
+        var page = XDocument.Load(Path.Combine(RepoRoot, "src", "LumaToolKit", "Views", "Pages", "TweakerPage.xaml"));
+        var items = Assert.Single(page.Descendants(), element => element.Name.LocalName == "ItemsControl" &&
+            (string?)element.Attribute("ItemsSource") == "{Binding TweakerDangerousItems}");
+        Assert.DoesNotContain(items.Ancestors(), element => element.Attributes().Any(attribute =>
+            attribute.Value.Contains("IsTweakerDangerZoneVisible", StringComparison.Ordinal)));
+        string service = File.ReadAllText(Path.Combine(RepoRoot, "src", "LumaToolKit", "Services", "Tweaker", "TweakerService.cs"));
+        Assert.Contains("if (tweak.DangerLevel == TweakerDangerLevel.Dangerous) { skipped++; continue; }", service, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DashboardSamplesIndependentlyAndPublishesOnlyLatestVisibleGeneration()
+    {
+        string dashboard = File.ReadAllText(Path.Combine(RepoRoot, "src", "LumaToolKit", "Views", "Pages", "SystemDashboard.xaml.cs"));
+        Assert.Contains("new PeriodicTimer(TimeSpan.FromMilliseconds(100))", dashboard, StringComparison.Ordinal);
+        Assert.Contains("Volatile.Write(ref _latestLive", dashboard, StringComparison.Ordinal);
+        Assert.Contains("Volatile.Read(ref _latestLive)", dashboard, StringComparison.Ordinal);
+        Assert.Contains("current.Generation == _generation", dashboard, StringComparison.Ordinal);
+        Assert.Contains("_samplingStop?.Cancel();", dashboard, StringComparison.Ordinal);
+        Assert.Contains("_samplingWorker is { IsCompleted: false }", dashboard, StringComparison.Ordinal);
     }
 
     [Fact]

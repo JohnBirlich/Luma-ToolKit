@@ -58,6 +58,35 @@ public sealed class UsbCatalogDiagnosticsTests : IDisposable
     }
 
     [Fact]
+    public void DiscoveredPortableCanBeExplicitlyBoundWithoutLaunchingOrChangingFiles()
+    {
+        var paths = Paths;
+        const string app = "Programs/Automation/Natro Macro/Portable/";
+        string start = Put(app + "START.bat", "echo fixture");
+        string helper = Put(app + "lib/AutoHotkey64.exe");
+        string other = Put("Programs/Automation/Other/Portable/START.bat", "echo other");
+        string otherVariant = Put("Programs/Automation/Natro Macro/Installer/START.bat", "echo other variant");
+        var service = new UsbCatalogDiagnostics(paths);
+        AppEntry entry = Assert.Single(ProgramsFolderCatalog.DiscoverUnregisteredFolders(paths.ProgramsDirectory,
+            [], paths.TryResolvePath, path => paths.ToPortablePath(path).Path), item => item.Name == "Natro Macro");
+        var row = Assert.Single(service.Scan([], false).Matches, item => item.Id == entry.Id);
+        Assert.Equal(UsbMatchState.NeedsSelection, row.State);
+        Assert.True(row.CanBind);
+        var candidate = Assert.Single(row.Candidates);
+        Assert.Equal(start, candidate.FullPath);
+        Assert.False(service.TryCreateBinding(entry, candidate with { FullPath = helper }, out _));
+        Assert.False(service.TryCreateBinding(entry, candidate with { FullPath = other }, out _));
+        Assert.False(service.TryCreateBinding(entry, candidate with { FullPath = otherVariant }, out _));
+        Assert.True(service.TryCreateBinding(entry, candidate, out var updated));
+        Assert.Equal("../Programs/Automation/Natro Macro/Portable/START.bat", updated!.MainExecutable);
+        Assert.Equal(start, new AppAvailabilityService(paths).Inspect(updated, false).ResolvedPrimaryExecutable);
+        Assert.Empty(entry.MainExecutable);
+        Assert.Equal("echo fixture", File.ReadAllText(start));
+        File.AppendAllText(start, "changed");
+        Assert.False(service.TryCreateBinding(entry, candidate, out _));
+    }
+
+    [Fact]
     public void ChangedOrAlreadyResolvedFileCannotBeRebound()
     {
         var app = Entry("example", "Diagnostics/Example/Installer/expected.exe");
@@ -70,6 +99,101 @@ public sealed class UsbCatalogDiagnosticsTests : IDisposable
         Put("Programs/Diagnostics/Example/Installer/expected.exe");
         Assert.False(service.TryCreateBinding(app, fresh, out _));
         Assert.Equal(UsbMatchState.Exact, Assert.Single(service.Scan([app], false).Matches).State);
+    }
+
+    [Fact]
+    public void MultipleVersionsInSameFolderCanBeExplicitlySelectedWithoutChangingFiles()
+    {
+        var app = Entry("example", "Diagnostics/Example/Installer/Example-v1.exe");
+        const string folder = "Programs/Diagnostics/Example/Installer/";
+        string first = Put(folder + "Example-v1.exe", "version 1");
+        string second = Put(folder + "Example-v2.exe", "version 2");
+        string wrong = Put("Programs/Diagnostics/Example/Portable/Example-v2.exe");
+        string anotherApp = Put("Programs/Diagnostics/Other/Installer/Example-v2.exe");
+        string helper = Put(folder + "nested/Example-v2.exe");
+        Put(folder + "Example-v3.msi");
+        string sameFolderHelper = Put(folder + "Updater.exe");
+        var service = new UsbCatalogDiagnostics(Paths);
+        var row = Assert.Single(service.Scan([app], false).Matches, m => m.Id == app.Id);
+        Assert.Equal(first, row.Resolved);
+        Assert.False(row.CanBind);
+        Assert.True(row.CanChooseVersion);
+        var choice = Assert.Single(row.Candidates, f => f.FullPath == second);
+        Assert.True(row.CanSelect(choice));
+        Assert.False(row.CanSelect(Assert.Single(row.Candidates, f => f.FullPath == first)));
+        Assert.False(row.CanSelect(Assert.Single(row.Candidates, f => f.FullPath.EndsWith(".msi"))));
+        Assert.False(row.CanSelect(Assert.Single(row.Candidates, f => f.FullPath == sameFolderHelper)));
+        Assert.Equal(2, row.DisplayedCandidates.Count);
+        Assert.DoesNotContain(row.DisplayedCandidates, f => f.FullPath == sameFolderHelper);
+        Assert.False(service.TryCreateBinding(app, choice, out _));
+        Assert.False(service.TryCreateVersionBinding(app, choice, second, out _));
+        Assert.False(service.TryCreateVersionBinding(app, choice with { FullPath = wrong }, first, out _));
+        Assert.False(service.TryCreateVersionBinding(app, choice with { FullPath = anotherApp }, first, out _));
+        Assert.False(service.TryCreateVersionBinding(app, choice with { FullPath = helper }, first, out _));
+        app.SupportsSilentInstall = true;
+        app.SilentArguments = "/silent";
+        Assert.True(service.TryCreateVersionBinding(app, choice, first, out var updated));
+        Assert.NotNull(updated);
+        Assert.Equal(app.Id, updated.Id);
+        Assert.False(updated.SupportsSilentInstall);
+        Assert.Equal(second, new AppAvailabilityService(Paths).Inspect(updated, false).ResolvedPrimaryExecutable);
+        Assert.Equal(first, new AppAvailabilityService(Paths).Inspect(app, false).ResolvedPrimaryExecutable);
+        Assert.Equal("version 1", File.ReadAllText(first));
+        Assert.Equal("version 2", File.ReadAllText(second));
+        var after = Assert.Single(service.Scan([updated], false).Matches, m => m.Id == app.Id);
+        Assert.True(after.CanChooseVersion);
+        Assert.True(after.CanSelect(Assert.Single(after.Candidates, f => f.FullPath == first)));
+        app.Sha256 = new string('A', 64);
+        Assert.False(service.TryCreateVersionBinding(app, choice, first, out _));
+        Assert.False(Assert.Single(service.Scan([app], false).Matches, m => m.Id == app.Id).CanChooseVersion);
+        app.Sha256 = "";
+        File.AppendAllText(second, "changed");
+        Assert.False(service.TryCreateVersionBinding(app, choice, first, out _));
+    }
+
+    [Theory]
+    [InlineData("Ventoy2Disk.exe", "VentoyPlugson.exe", false)]
+    [InlineData("AyuGram.exe", "Updater.exe", false)]
+    [InlineData("SystemInformer.exe", "peview.exe", false)]
+    [InlineData("Example-32.exe", "Example-64.exe", false)]
+    [InlineData("Example.exe", "Example-v2.1.exe", true)]
+    [InlineData("OBS-Studio-33.0.3-Windows-x64-Installer.exe", "OBS-Studio-33.0.4-Windows-x64-Installer.exe", true)]
+    [InlineData("CrystalDiskInfo9_9_2.exe", "CrystalDiskInfo9_9_3.exe", true)]
+    public void AlternativesDoNotTreatHelperOrDifferentArchitectureAsVersions(string oldName, string newName, bool expected)
+    {
+        const string relative = "Diagnostics/Example/Installer/";
+        string first = Put("Programs/" + relative + oldName);
+        string second = Put("Programs/" + relative + newName);
+        var app = Entry("example", relative + oldName);
+        var service = new UsbCatalogDiagnostics(Paths);
+        var row = Assert.Single(service.Scan([app], false).Matches, m => m.Id == app.Id);
+        Assert.Equal(expected, row.CanChooseVersion);
+        var candidate = Assert.Single(row.Candidates, f => f.FullPath == second);
+        Assert.Equal(expected, row.CanSelect(candidate));
+        Assert.Equal(expected, service.TryCreateVersionBinding(app, candidate, first, out _));
+    }
+
+    [Fact]
+    public void LdPlayerNamedStubsInOneFolderAreSelectableEvenWithIdenticalBytes()
+    {
+        const string folder = "Emulators/LDPlayer/Installer/";
+        string first = Put("Programs/" + folder + "LDPlayer9_ens_1001_ld.exe", "identical stub");
+        string second = Put("Programs/" + folder + "LDPlayer14_ens_1397_ld.exe", "identical stub");
+        Put("Programs/" + folder + "Updater.exe");
+        string other = Put("Programs/Emulators/LDPlayer14/Installer/LDPlayer14_ens_1397_ld.exe", "identical stub");
+        var app = Entry("ldplayer", folder + "LDPlayer9_ens_1001_ld.exe");
+        var service = new UsbCatalogDiagnostics(Paths);
+        var row = Assert.Single(service.Scan([app], false).Matches, m => m.Id == app.Id);
+        Assert.True(row.CanChooseVersion);
+        Assert.Equal(2, row.DisplayedCandidates.Count);
+        var candidate = Assert.Single(row.DisplayedCandidates, f => f.FullPath == second);
+        Assert.True(service.TryCreateVersionBinding(app, candidate, first, out var updated));
+        Assert.Equal(second, new AppAvailabilityService(Paths).Inspect(updated!, false).ResolvedPrimaryExecutable);
+        Assert.False(service.TryCreateVersionBinding(app, candidate with { FullPath = other }, first, out _));
+
+        var report = service.Scan([updated!], true);
+        Assert.Contains(report.Matches, m => m.Name == "LDPlayer14" && m.Id != app.Id);
+        Assert.Equal(3, Assert.Single(report.DuplicateFiles, g => g.Paths.Any(p => p.Contains("LDPlayer9_ens"))).Paths.Count);
     }
 
     [Fact]

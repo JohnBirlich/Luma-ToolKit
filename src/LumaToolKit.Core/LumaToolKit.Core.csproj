@@ -10,4 +10,8 @@
     <Description>Core portable services, profiles, installation queue, verification, and storage engine for Luma-ToolKit.</Description>
   </PropertyGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="Defaults/Diagnostics/*.ps1" />
+  </ItemGroup>
+
 </Project>

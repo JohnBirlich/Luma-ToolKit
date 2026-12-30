@@ -30,7 +30,8 @@ public interface IDialogService
     LauncherSettings? ShowSettings(LauncherSettings currentSettings);
     void ShowLogs();
     void ShowUsbInfo(Action? onFoldersCreated = null);
-    (string Id, UsbFileCandidate File)? ShowUsbDiagnostics(UsbCatalogDiagnostics diagnostics, IReadOnlyList<AppEntry> entries);
+    (string Id, UsbFileCandidate File, string? CurrentVersionPath)? ShowUsbDiagnostics(UsbCatalogDiagnostics diagnostics, IReadOnlyList<AppEntry> entries);
+    UsbFileCandidate? ChooseInstallerVersion(string appName, IReadOnlyList<UsbFileCandidate> candidates, bool queue);
     void ShowAddAppsGuide();
     IReadOnlyList<AppEntry>? ShowScanPrograms(IReadOnlyList<AppEntry> existingEntries);
     ProfilesConfig? ShowProfileManager(ProfilesConfig currentConfig);

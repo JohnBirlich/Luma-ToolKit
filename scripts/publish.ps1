@@ -123,6 +123,7 @@ Copy-ConfigSafe (Join-Path $templateDir "Data\Settings.json") (Join-Path $dataDi
 
 Copy-Item -Path (Join-Path $templateDir "README.txt") -Destination (Join-Path $OutputDir "README.txt") -Force
 Copy-Item -Path (Join-Path $templateDir "README.en.txt") -Destination (Join-Path $OutputDir "README.en.txt") -Force
+Copy-Item -Path (Join-Path $repoRoot "THIRD_PARTY_NOTICES.txt") -Destination (Join-Path $OutputDir "THIRD_PARTY_NOTICES.txt") -Force
 $licenseSrc = Join-Path $repoRoot "LICENSE"
 if (Test-Path $licenseSrc) {
     Copy-Item -Path $licenseSrc -Destination (Join-Path $OutputDir "LICENSE") -Force

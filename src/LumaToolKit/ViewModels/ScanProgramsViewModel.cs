@@ -1,3 +1,4 @@
+using LumaToolKit.Services;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Windows.Input;
@@ -68,7 +69,7 @@ public sealed class ScanCandidateItem : ObservableObject
         : string.Empty;
 
     public string RelativePath => SelectedExecutable.RelativePath;
-    public string SizeText => ByteSizeFormatter.Format(SelectedExecutable.FileSizeBytes);
+    public string SizeText => LocalizationService.FormatBytes(SelectedExecutable.FileSizeBytes);
 
     public DiscoveredExeOption SelectedExecutable
     {

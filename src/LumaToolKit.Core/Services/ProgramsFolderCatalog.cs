@@ -38,10 +38,16 @@ public static class ProgramsFolderCatalog
         foreach (AppEntry entry in registeredEntries)
         {
             if (entry is null) continue;
-            string? resolved = resolvePath(entry.Path);
-            if (string.IsNullOrWhiteSpace(resolved)) resolved = resolvePath(entry.MainExecutable);
+            string configuredPath = entry.Path;
+            string? resolved = resolvePath(configuredPath);
+            if (string.IsNullOrWhiteSpace(resolved))
+            {
+                configuredPath = entry.MainExecutable;
+                resolved = resolvePath(configuredPath);
+            }
             if (string.IsNullOrWhiteSpace(resolved)) continue;
             string candidate = Path.GetFullPath(resolved);
+            RegisterDeclaredStockFolder(root, configuredPath, candidate, registeredFolders);
             if (File.Exists(candidate) ||
                 (!Directory.Exists(candidate) && ExecutableExtensions.Contains(Path.GetExtension(candidate))))
             {
@@ -73,7 +79,8 @@ public static class ProgramsFolderCatalog
             foreach (string appDirectory in appDirectories)
             {
                 string fullAppDirectory = Path.GetFullPath(appDirectory);
-                if (registeredFolders.Contains(Normalize(fullAppDirectory))) continue;
+                if (registeredFolders.Contains(Normalize(fullAppDirectory)) ||
+                    RetiredBuiltInCatalog.IsRetiredFolder(categoryFolder, Path.GetFileName(fullAppDirectory))) continue;
 
                 HashSet<string> children;
                 try
@@ -111,6 +118,27 @@ public static class ProgramsFolderCatalog
             .OrderBy(entry => entry.Category, StringComparer.OrdinalIgnoreCase)
             .ThenBy(entry => entry.Name, StringComparer.CurrentCultureIgnoreCase)
             .ToArray();
+    }
+
+    private static void RegisterDeclaredStockFolder(string root, string configuredPath, string resolved,
+        HashSet<string> registeredFolders)
+    {
+        const string prefix = "../Programs/";
+        string relative = configuredPath.Replace('\\', '/');
+        if (!relative.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || !File.Exists(resolved))
+            return;
+
+        string libraryPath = relative[3..];
+        // The resolver chose a known, exact legacy executable. The originally configured
+        // folder still belongs to this registered card, even when it is empty.
+        // Do not collapse other copies or applications sharing the same display name.
+        if (!UsbHierarchyCatalog.GetCompatibleStockPaths(libraryPath).Any(alias =>
+                PathComparer.Equals(Path.GetFullPath(Path.Combine(root, alias["Programs/".Length..])), resolved)))
+            return;
+
+        string[] segments = relative[prefix.Length..].Split('/');
+        if (segments.Length >= 3)
+            registeredFolders.Add(Normalize(Path.Combine(root, segments[0], segments[1])));
     }
 
     private static EnumerationOptions SafeDirectories() => new()

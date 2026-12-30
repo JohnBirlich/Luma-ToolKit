@@ -6,6 +6,13 @@ namespace LumaToolKit.Tests;
 public sealed class ByteSizeFormatterTests
 {
     [Theory]
+    [InlineData(0, "0 B")]
+    [InlineData(1536, "1.5 KB")]
+    [InlineData(1048576, "1 MB")]
+    public void Format_ProducesEnglishUnits(long bytes, string expected)
+        => Assert.Equal(expected, ByteSizeFormatter.Format(bytes, english: true));
+
+    [Theory]
     [InlineData(0, "0 Б")]
     [InlineData(-100, "0 Б")]
     [InlineData(512, "512 Б")]

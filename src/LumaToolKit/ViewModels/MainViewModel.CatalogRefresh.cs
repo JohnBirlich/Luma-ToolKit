@@ -25,7 +25,7 @@ public sealed partial class MainViewModel
         IsQueueRunning || IsBatchDownloading || VcIsRunning || IsTweakerBusy ||
         _downloadCts is not null || _activeLaunchKeys.Count != 0 ||
         IsOnlineSearching || Sources.Any(s => s.IsBusy) || _allCards.Any(c => c.IsVerifying) ||
-        _onlineDownloadInProgress || _driveAuditInProgress || _bundledTweakerRunning;
+        _onlineDownloadInProgress || _driveAuditInProgress || _bundledTweakerRunning || _diagnosticScriptsDeploying;
 
     private bool CanReloadOrSwitchStorage() =>
         !_disposed && !IsRefreshing && !IsStorageSwitching && !StorageOperationActive;
@@ -363,6 +363,8 @@ public sealed partial class MainViewModel
         VcRuntimeStatus = null;
         ApplyScriptCatalog(new ScriptCatalogResult([], []));
         foreach (var card in _allCards) card.InvalidateStorage();
+        foreach (var item in QueueItems.Where(item => item.Model.SelectedVersionFile is not null))
+            item.Model.VersionSelectionInvalidated = true;
         _downloadCts?.Cancel();
         _batchDownloadCts?.Cancel();
         if (IsQueueRunning && !IsQueueStopRequested) RequestStopQueue();
@@ -404,6 +406,7 @@ public sealed partial class MainViewModel
         var attempted = new HashSet<(AppCardViewModel Card, long Revision)>();
         var sw = Stopwatch.StartNew();
         int loaded = 0, missing = 0;
+        long readMs = 0, dispatchMs = 0;
         try
         {
             while (!token.IsCancellationRequested && !_disposed)
@@ -413,7 +416,9 @@ public sealed partial class MainViewModel
                 if (card is null) break;
                 try
                 {
-                    await card.LoadIconAsync(_iconExtractor, token);
+                    var timing = await card.LoadIconAsync(_iconExtractor, token);
+                    readMs += timing.ReadMs;
+                    dispatchMs += timing.DispatchMs;
                     if (card.HasIcon) loaded++; else missing++;
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
@@ -422,10 +427,16 @@ public sealed partial class MainViewModel
                     missing++;
                     _logger.Warn("Catalog", $"Не удалось прочитать иконку «{card.Name}»: {ex.Message}");
                 }
-                await Dispatcher.Yield(DispatcherPriority.Background);
+                // I/O is asynchronous already. A short periodic timer yield leaves
+                // input/render space without requiring the dispatcher to reach idle priority
+                // for every single file (which can delay an entire catalog by minutes).
+                if (attempted.Count % 8 == 0) await Task.Delay(1);
             }
             if (!token.IsCancellationRequested && !_disposed)
+            {
                 _logger.Info("Performance", $"Icons ready in {sw.ElapsedMilliseconds} ms (loaded: {loaded}; no embedded icon: {missing}; total with icons: {_allCards.Count(c => c.HasIcon)}/{_allCards.Count}).");
+                _logger.Info("Performance", $"Icon loading stages: extraction {readMs} ms; binding dispatch {dispatchMs} ms.");
+            }
         }
         finally
         {
@@ -450,14 +461,15 @@ public sealed partial class MainViewModel
     private async Task LoadVersionsAsync(AppCardViewModel[] cards, CancellationToken token)
     {
         Stopwatch stopwatch = Stopwatch.StartNew();
+        int processed = 0;
         foreach (AppCardViewModel card in cards)
         {
             if (token.IsCancellationRequested) return;
             try { await card.LoadVersionsAsync(_availability, token); }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
             catch (Exception ex) { _logger.Warn("Catalog", $"Не удалось прочитать версию «{card.Name}»: {ex.Message}"); }
-            // Yield to input/render between completed metadata reads.
-            await Dispatcher.Yield(DispatcherPriority.Background);
+            // Async reads already yield; batch the extra fairness delay rather than starving on Background.
+            if (++processed % 8 == 0) await Task.Delay(1);
         }
         if (!token.IsCancellationRequested && !_disposed)
             _logger.Info("Performance", $"Deferred file versions ready in {stopwatch.ElapsedMilliseconds} ms.");

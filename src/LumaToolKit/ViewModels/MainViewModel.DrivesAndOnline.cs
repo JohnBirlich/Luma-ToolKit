@@ -45,7 +45,7 @@ public sealed partial class MainViewModel
 
     public string DriveAuditSummaryText
     {
-        get => _driveAuditSummaryText;
+        get => LocalizationService.Translate(_driveAuditSummaryText);
         private set => SetProperty(ref _driveAuditSummaryText, value);
     }
 
@@ -655,7 +655,7 @@ public sealed partial class MainViewModel
 
         string destPath = Path.Combine(targetFolder, targetFileName);
         string sizeText = effectiveSize.HasValue && effectiveSize.Value > 0
-            ? ByteSizeFormatter.Format(effectiveSize.Value)
+            ? LocalizationService.FormatBytes(effectiveSize.Value)
             : "неизвестен (сервер не передал Content-Length)";
 
         string portableNotice = hasPortableVersion == false
@@ -694,8 +694,8 @@ public sealed partial class MainViewModel
         var progress = new Progress<DownloadProgressInfo>(p =>
         {
             string msg = p.TotalBytes.HasValue
-                ? $"Загрузка «{appName}»: {ByteSizeFormatter.Format(p.BytesReceived)} / {ByteSizeFormatter.Format(p.TotalBytes.Value)} ({p.Percent:0.#}%)"
-                : $"Загрузка «{appName}»: {ByteSizeFormatter.Format(p.BytesReceived)}...";
+                ? $"Загрузка «{appName}»: {LocalizationService.FormatBytes(p.BytesReceived)} / {LocalizationService.FormatBytes(p.TotalBytes.Value)} ({p.Percent:0.#}%)"
+                : $"Загрузка «{appName}»: {LocalizationService.FormatBytes(p.BytesReceived)}...";
             if (sourceVm is not null)
             {
                 sourceVm.DownloadPercent = p.Percent ?? 0;
