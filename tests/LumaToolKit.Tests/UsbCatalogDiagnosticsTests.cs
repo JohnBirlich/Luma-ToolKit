@@ -102,6 +102,52 @@ public sealed class UsbCatalogDiagnosticsTests : IDisposable
     }
 
     [Fact]
+    public void MultipleVersionsInSameFolderCanBeExplicitlySelectedWithoutChangingFiles()
+    {
+        var app = Entry("example", "Diagnostics/Example/Installer/Example-v1.exe");
+        const string folder = "Programs/Diagnostics/Example/Installer/";
+        string first = Put(folder + "Example-v1.exe", "version 1");
+        string second = Put(folder + "Example-v2.exe", "version 2");
+        string wrong = Put("Programs/Diagnostics/Example/Portable/Example-v2.exe");
+        string anotherApp = Put("Programs/Diagnostics/Other/Installer/Example-v2.exe");
+        string helper = Put(folder + "nested/Example-v2.exe");
+        Put(folder + "Example-v3.msi");
+        var service = new UsbCatalogDiagnostics(Paths);
+        var row = Assert.Single(service.Scan([app], false).Matches, m => m.Id == app.Id);
+        Assert.Equal(first, row.Resolved);
+        Assert.False(row.CanBind);
+        Assert.True(row.CanChooseVersion);
+        var choice = Assert.Single(row.Candidates, f => f.FullPath == second);
+        Assert.True(row.CanSelect(choice));
+        Assert.False(row.CanSelect(Assert.Single(row.Candidates, f => f.FullPath == first)));
+        Assert.False(row.CanSelect(Assert.Single(row.Candidates, f => f.FullPath.EndsWith(".msi"))));
+        Assert.False(service.TryCreateBinding(app, choice, out _));
+        Assert.False(service.TryCreateVersionBinding(app, choice, second, out _));
+        Assert.False(service.TryCreateVersionBinding(app, choice with { FullPath = wrong }, first, out _));
+        Assert.False(service.TryCreateVersionBinding(app, choice with { FullPath = anotherApp }, first, out _));
+        Assert.False(service.TryCreateVersionBinding(app, choice with { FullPath = helper }, first, out _));
+        app.SupportsSilentInstall = true;
+        app.SilentArguments = "/silent";
+        Assert.True(service.TryCreateVersionBinding(app, choice, first, out var updated));
+        Assert.NotNull(updated);
+        Assert.Equal(app.Id, updated.Id);
+        Assert.False(updated.SupportsSilentInstall);
+        Assert.Equal(second, new AppAvailabilityService(Paths).Inspect(updated, false).ResolvedPrimaryExecutable);
+        Assert.Equal(first, new AppAvailabilityService(Paths).Inspect(app, false).ResolvedPrimaryExecutable);
+        Assert.Equal("version 1", File.ReadAllText(first));
+        Assert.Equal("version 2", File.ReadAllText(second));
+        var after = Assert.Single(service.Scan([updated], false).Matches, m => m.Id == app.Id);
+        Assert.True(after.CanChooseVersion);
+        Assert.True(after.CanSelect(Assert.Single(after.Candidates, f => f.FullPath == first)));
+        app.Sha256 = new string('A', 64);
+        Assert.False(service.TryCreateVersionBinding(app, choice, first, out _));
+        Assert.False(Assert.Single(service.Scan([app], false).Matches, m => m.Id == app.Id).CanChooseVersion);
+        app.Sha256 = "";
+        File.AppendAllText(second, "changed");
+        Assert.False(service.TryCreateVersionBinding(app, choice, first, out _));
+    }
+
+    [Fact]
     public void EmptyResourceFoldersAreNotFlaggedAsEmptyApplicationsAndQuickScanDoesNotHash()
     {
         Put("Programs/Diagnostics/Victoria/Portable/Victoria.exe");

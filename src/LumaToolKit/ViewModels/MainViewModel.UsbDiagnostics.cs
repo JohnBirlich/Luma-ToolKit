@@ -27,7 +27,11 @@ public sealed partial class MainViewModel
             $"Было: {card.Entry.EffectiveExecutablePath}\nСтанет: {choice.File.FullPath}\n\nУбедитесь, что это правильный файл и версия. BAT/CMD могут выполнять команды Windows: выбирайте только доверенные скрипты. Аргументы запуска, рабочая папка и тихая установка будут сброшены. Файл не будет запущен или переименован.",
             "Сохранить привязку", "Отмена", isDanger: true)) return;
         if (generation != _catalogGeneration || !CanStartStorageOperation() || !MediaStillMatches()) return;
-        if (!diagnostics.TryCreateBinding(card.Entry, choice.File, out AppEntry? updated) || updated is null)
+        AppEntry? updated;
+        bool success = choice.CurrentVersionPath is not null
+            ? diagnostics.TryCreateVersionBinding(card.Entry, choice.File, choice.CurrentVersionPath, out updated)
+            : diagnostics.TryCreateBinding(card.Entry, choice.File, out updated);
+        if (!success || updated is null)
         {
             _dialogs.ShowMessage("Привязка не сохранена", "Файл, путь или доступность программы изменились. Повторите диагностику.", null, DialogTone.Warning);
             return;

@@ -16,7 +16,7 @@ public partial class UsbDiagnosticsDialog : Window
     private bool _closed;
     private bool _ready;
     private IReadOnlyList<UsbMatchRow> _rows = [];
-    public (string Id, UsbFileCandidate File)? Selection { get; private set; }
+    public (string Id, UsbFileCandidate File, string? CurrentVersionPath)? Selection { get; private set; }
 
     public UsbDiagnosticsDialog(UsbCatalogDiagnostics diagnostics, IReadOnlyList<AppEntry> entries)
     {
@@ -102,7 +102,7 @@ public partial class UsbDiagnosticsDialog : Window
     {
         if (Candidates is null || SelectedDetails is null) return;
         var row = Matches.SelectedItem as UsbMatchRow;
-        SelectedDetails.Text = row is null ? string.Empty : $"Путь в каталоге: {row.Configured}\nФактический путь: {row.Resolved ?? "не найден"}\nКандидатов: {row.Candidates.Count}. " + (row.CanBind ? "Выберите файл вручную." : "Изменение не требуется или недоступно в этом режиме.");
+        SelectedDetails.Text = row is null ? string.Empty : $"Путь в каталоге: {row.Configured}\nФактический путь: {row.Resolved ?? "не найден"}\nКандидатов: {row.Candidates.Count}. " + (row.CanChooseVersion ? "Выберите другую версию или файл в этой же папке." : row.CanBind ? "Выберите файл вручную." : "Изменение не требуется или недоступно в этом режиме.");
         if (!string.IsNullOrWhiteSpace(row?.Notice)) SelectedDetails.Text += "\n" + row.Notice;
         Candidates.ItemsSource = row?.Candidates;
         Candidates.SelectedIndex = -1;
@@ -111,12 +111,15 @@ public partial class UsbDiagnosticsDialog : Window
     private void Candidate_Changed(object sender, SelectionChangedEventArgs e) => UpdateBind();
     private void UpdateBind()
     {
-        if (BindButton is not null) BindButton.IsEnabled = _ready && Matches.SelectedItem is UsbMatchRow { CanBind: true } && Candidates.SelectedItem is UsbFileCandidate;
+        if (BindButton is null) return;
+        var row = Matches.SelectedItem as UsbMatchRow;
+        BindButton.Content = row?.CanChooseVersion == true ? "Выбрать версию / файл" : "Привязать выбранный файл";
+        BindButton.IsEnabled = _ready && row is not null && Candidates.SelectedItem is UsbFileCandidate file && row.CanSelect(file);
     }
     private void Bind_Click(object sender, RoutedEventArgs e)
     {
-        if (!_ready || Matches.SelectedItem is not UsbMatchRow { CanBind: true } row || Candidates.SelectedItem is not UsbFileCandidate file) return;
-        Selection = (row.Id, file);
+        if (!_ready || Matches.SelectedItem is not UsbMatchRow row || Candidates.SelectedItem is not UsbFileCandidate file || !row.CanSelect(file)) return;
+        Selection = (row.Id, file, row.CanChooseVersion ? row.Resolved : null);
         DialogResult = true;
     }
 }

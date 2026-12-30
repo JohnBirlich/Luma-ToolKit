@@ -151,7 +151,7 @@ public sealed class DialogService : IDialogService
         dialog.ShowDialog();
     }
 
-    public (string Id, UsbFileCandidate File)? ShowUsbDiagnostics(UsbCatalogDiagnostics diagnostics, IReadOnlyList<AppEntry> entries)
+    public (string Id, UsbFileCandidate File, string? CurrentVersionPath)? ShowUsbDiagnostics(UsbCatalogDiagnostics diagnostics, IReadOnlyList<AppEntry> entries)
     {
         var dialog = new UsbDiagnosticsDialog(diagnostics, entries);
         AttachOwner(dialog);

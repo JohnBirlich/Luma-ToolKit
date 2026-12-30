@@ -6,9 +6,12 @@ namespace LumaToolKit.Core.Services;
 public enum UsbMatchState { Exact, Resolved, NeedsSelection, Missing, OutsideLibrary, System }
 public sealed record UsbFileCandidate(string FullPath, string RelativePath, long Bytes, DateTime ModifiedUtc);
 public sealed record UsbMatchRow(string Id, string Name, string Configured, string? Resolved, UsbMatchState State,
-    IReadOnlyList<UsbFileCandidate> Candidates, bool CanBind, string? Notice = null)
+    IReadOnlyList<UsbFileCandidate> Candidates, bool CanBind, string? Notice = null, bool CanChooseVersion = false)
 {
-    public string StateLabel => State switch
+    public bool CanSelect(UsbFileCandidate candidate) => Candidates.Contains(candidate) &&
+        (CanBind || CanChooseVersion && UsbCatalogDiagnostics.IsAlternativeVersion(Resolved, candidate.FullPath));
+
+    public string StateLabel => CanChooseVersion ? "Несколько файлов" : State switch
     {
         UsbMatchState.Exact => "Точное совпадение", UsbMatchState.Resolved => "Найден другим путём",
         UsbMatchState.NeedsSelection => "Требует выбора", UsbMatchState.Missing => "Файл не найден",
@@ -153,7 +156,11 @@ public sealed class UsbCatalogDiagnostics
                 filesByApp[app].Any(f => IsOfficeUpdate(f.FullPath))
                 ? "Пакет обновления Office/SP/KB не является полным установщиком Office; он исключён из кандидатов." : null;
             if (canBind && IsDerived(entry)) notice = "Выбранный файл будет сохранён как постоянная карточка. Скрипты BAT/CMD могут выполнять команды Windows; выбирайте только доверенный файл.";
-            matches.Add(new(entry.Id, entry.Name, configured, resolved, state, candidates, canBind, notice));
+            bool canChooseVersion = resolved is not null && string.IsNullOrWhiteSpace(entry.Sha256) &&
+                !incompleteApps.Contains(app) && candidates.Any(f => Paths.Equals(f.FullPath, resolved)) &&
+                candidates.Any(f => IsAlternativeVersion(resolved, f.FullPath));
+            if (canChooseVersion) notice = "В папке есть другие файлы того же формата. Выберите нужную версию вручную.";
+            matches.Add(new(entry.Id, entry.Name, configured, resolved, state, candidates, canBind, notice, canChooseVersion));
         }
         var duplicates = new List<UsbDuplicateGroup>();
         if (compareContent)
@@ -198,6 +205,35 @@ public sealed class UsbCatalogDiagnostics
             !StillSameFile(candidate) || !IsUnlinkedPath(root)) return false;
         // Never replace a live primary through this missing-path workflow.
         if (_availability.Inspect(entry, includeFileVersion: false).IsPrimaryAvailable) return false;
+        updated = CreateBinding(entry, candidate);
+        return true;
+    }
+
+    // Explicit alternative-file selection is separate from missing-path recovery.
+    // Revalidate the previously displayed primary and the selected file on the same media.
+    public bool TryCreateVersionBinding(AppEntry entry, UsbFileCandidate candidate, string expectedPrimary, out AppEntry? updated)
+    {
+        updated = null;
+        string root = Path.GetFullPath(_paths.ProgramsDirectory);
+        string? literal = LiteralPath(entry.EffectiveExecutablePath);
+        if (literal is null || entry.ParsedProgramType == ProgramType.System ||
+            !string.IsNullOrWhiteSpace(entry.Sha256) || !IsCandidate(root, entry, literal, candidate.FullPath) ||
+            !IsCandidate(root, entry, literal, expectedPrimary) || !IsAlternativeVersion(expectedPrimary, candidate.FullPath) ||
+            !StillSameFile(candidate) || !IsUnlinkedPath(root) || !IsUnlinkedPath(expectedPrimary)) return false;
+        var snapshot = _availability.Inspect(entry, includeFileVersion: false);
+        if (!snapshot.IsPrimaryAvailable || !Paths.Equals(snapshot.ResolvedPrimaryExecutable, expectedPrimary)) return false;
+
+        updated = CreateBinding(entry, candidate);
+        return true;
+    }
+
+    internal static bool IsAlternativeVersion(string? primary, string candidate) =>
+        primary is not null && !Paths.Equals(primary, candidate) &&
+        Paths.Equals(Path.GetDirectoryName(primary), Path.GetDirectoryName(candidate)) &&
+        Paths.Equals(Path.GetExtension(primary), Path.GetExtension(candidate));
+
+    private AppEntry CreateBinding(AppEntry entry, UsbFileCandidate candidate)
+    {
         var clone = entry.Clone();
         string relative = _paths.ToPortablePath(candidate.FullPath).Path;
         clone.Path = relative;
@@ -207,8 +243,7 @@ public sealed class UsbCatalogDiagnostics
         clone.SilentArguments = string.Empty;
         clone.SupportsSilentInstall = false;
         clone.WorkingDirectory = string.Empty;
-        updated = clone;
-        return true;
+        return clone;
     }
 
     private string? LiteralPath(string configured)

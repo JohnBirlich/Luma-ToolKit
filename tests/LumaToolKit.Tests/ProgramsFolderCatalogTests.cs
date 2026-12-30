@@ -66,6 +66,37 @@ public sealed class ProgramsFolderCatalogTests : IDisposable
         Assert.Equal(a.Id, b.Id);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void StockAliasDoesNotDuplicateDeclaredFolderButKeepsIndependentCopies(bool canonicalExists)
+    {
+        string launcher = Path.Combine(_programsRoot, "PortableLauncher");
+        Directory.CreateDirectory(launcher);
+        var paths = new PortablePathService(launcher);
+        string canonical = Path.Combine(paths.ProgramsDirectory, "Diagnostics", "OCCT", "OCCT.exe");
+        string legacy = Path.Combine(paths.ProgramsDirectory, "Benchmarks", "OCCT", "Installer", "OCCT.exe");
+        string unrelated = Path.Combine(paths.ProgramsDirectory, "Storage", "OCCT");
+        Directory.CreateDirectory(Path.GetDirectoryName(canonical)!);
+        Directory.CreateDirectory(Path.GetDirectoryName(legacy)!);
+        Directory.CreateDirectory(unrelated);
+        File.WriteAllBytes(legacy, [0x4D, 0x5A]);
+        if (canonicalExists) File.WriteAllBytes(canonical, [0x4D, 0x5A]);
+        var entry = new AppEntry
+        {
+            Id = "occt", Name = "OCCT", Category = "Diagnostics",
+            Path = "../Programs/Diagnostics/OCCT/OCCT.exe",
+            MainExecutable = "../Programs/Diagnostics/OCCT/OCCT.exe",
+            ProgramType = nameof(ProgramType.Portable)
+        };
+        Assert.Equal(canonicalExists ? canonical : legacy, paths.TryResolvePath(entry.MainExecutable));
+        var result = ProgramsFolderCatalog.DiscoverUnregisteredFolders(paths.ProgramsDirectory, [entry],
+            paths.TryResolvePath, path => paths.ToPortablePath(path).Path);
+        Assert.DoesNotContain(result, item => item.Category == "Diagnostics");
+        Assert.Contains(result, item => item.Category == "Storage" && item.Name == "OCCT");
+        Assert.Equal(canonicalExists, result.Any(item => item.Category == "Benchmarks" && item.Name == "OCCT"));
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_programsRoot)) Directory.Delete(_programsRoot, recursive: true);
