@@ -1,5 +1,9 @@
 # Luma-ToolKit
 
+<p align="center">
+  <img src="src/LumaToolKit/Assets/luma-256.png" alt="Luma-ToolKit logo" width="128" height="128">
+</p>
+
 ### Portable Launcher & Install Manager
 
 [English documentation](README.en.md) · Русский
