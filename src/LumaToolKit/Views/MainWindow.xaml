@@ -234,8 +234,8 @@
                                      IsChecked="{Binding ActiveSection, Converter={StaticResource EqualsToBoolConverter}, ConverterParameter=Overview, Mode=OneWay}"
                                      Command="{Binding NavigateCommand}" CommandParameter="Overview">
                             <StackPanel Orientation="Horizontal">
-                                <Path Data="{StaticResource IconHome}" Fill="{DynamicResource BrushPurpleSoft}" Width="14" Height="14" Stretch="Uniform" Margin="0,0,9,0" />
-                                <TextBlock Text="Обзор и USB" />
+                                <Image Source="{StaticResource SidebarActionOverview}" Width="20" Height="20" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,9,0" />
+                                <TextBlock VerticalAlignment="Center" Text="Обзор и USB" />
                             </StackPanel>
                         </RadioButton>
 
@@ -254,12 +254,11 @@
                                                 <ColumnDefinition Width="*" />
                                                 <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
-                                            <StackPanel Grid.Column="0" Orientation="Horizontal" MinWidth="0">
-                                                <Path Data="{Binding IconKey, Converter={StaticResource ResourceKeyToGeometryConverter}}"
-                                                      Fill="{Binding AccentHex, Converter={StaticResource HexToBrushConverter}}"
-                                                      Width="14" Height="14" Stretch="Uniform" Margin="0,0,9,0" />
-                                                <TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                                            </StackPanel>
+                                            <Grid Grid.Column="0" MinWidth="0">
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                                <Image Grid.Column="0" Source="{Binding Key, Converter={StaticResource SidebarCategoryIconConverter}}" Width="20" Height="20" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,9,0" />
+                                                <TextBlock Grid.Column="1" Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                            </Grid>
                                             <TextBlock Grid.Column="1" Text="{Binding Count}" Margin="8,0,0,0" VerticalAlignment="Center"
                                                        FontSize="9.5" Foreground="{DynamicResource BrushTextSubtle}" />
                                         </Grid>
@@ -271,8 +270,8 @@
                                      IsChecked="{Binding ActiveSection, Converter={StaticResource EqualsToBoolConverter}, ConverterParameter=VcRuntimes, Mode=OneWay}"
                                      Command="{Binding NavigateCommand}" CommandParameter="VcRuntimes">
                             <StackPanel Orientation="Horizontal">
-                                <Path Data="{StaticResource IconRuntime}" Fill="{DynamicResource BrushCyanSoft}" Width="14" Height="14" Stretch="Uniform" Margin="0,0,9,0" />
-                                <TextBlock Text="Visual C++ Runtimes" />
+                                <Image Source="{StaticResource SidebarActionVcRuntimes}" Width="20" Height="20" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,9,0" />
+                                <TextBlock VerticalAlignment="Center" Text="Visual C++ Runtimes" />
                             </StackPanel>
                         </RadioButton>
                         <RadioButton GroupName="MainNav" Style="{StaticResource SidebarNavRadioStyle}"
@@ -280,8 +279,8 @@
                                      Command="{Binding NavigateCommand}" CommandParameter="Scripts">
                             <Grid>
                                 <StackPanel Orientation="Horizontal">
-                                    <Path Data="{StaticResource IconFolder}" Fill="{DynamicResource BrushBlueSoft}" Width="14" Height="14" Stretch="Uniform" Margin="0,0,9,0" />
-                                    <TextBlock Text="Скрипты" />
+                                    <Image Source="{StaticResource SidebarActionScripts}" Width="20" Height="20" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,9,0" />
+                                    <TextBlock VerticalAlignment="Center" Text="Скрипты" />
                                 </StackPanel>
                                 <TextBlock Text="{Binding ScriptFilesCount}" HorizontalAlignment="Right" FontSize="10.5" Foreground="{DynamicResource BrushTextSubtle}" />
                             </Grid>
@@ -290,8 +289,8 @@
                                      IsChecked="{Binding ActiveSection, Converter={StaticResource EqualsToBoolConverter}, ConverterParameter=Tweaker, Mode=OneWay}"
                                      Command="{Binding NavigateCommand}" CommandParameter="Tweaker">
                             <StackPanel Orientation="Horizontal">
-                                <Path Data="{StaticResource IconTweaker}" Fill="{DynamicResource BrushWarning}" Width="14" Height="14" Stretch="Uniform" Margin="0,0,9,0" />
-                                <TextBlock Text="WindowsTweaker" />
+                                <Image Source="{StaticResource SidebarActionTweaker}" Width="20" Height="20" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,9,0" />
+                                <TextBlock VerticalAlignment="Center" Text="WindowsTweaker" />
                             </StackPanel>
                         </RadioButton>
 
@@ -302,8 +301,8 @@
                                      IsChecked="{Binding ActiveSection, Converter={StaticResource EqualsToBoolConverter}, ConverterParameter=InstallCenter, Mode=OneWay}"
                                      Command="{Binding NavigateCommand}" CommandParameter="InstallCenter">
                             <StackPanel Orientation="Horizontal">
-                                <Path Data="{StaticResource IconDownload}" Fill="{DynamicResource BrushPurpleSoft}" Width="13" Height="13" Stretch="Uniform" Margin="0,0,9,0" />
-                                <TextBlock Text="Центр установки" />
+                                <Image Source="{StaticResource SidebarActionInstallCenter}" Width="20" Height="20" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,9,0" />
+                                <TextBlock VerticalAlignment="Center" Text="Центр установки" />
                             </StackPanel>
                         </RadioButton>
                         <RadioButton GroupName="MainNav" Style="{StaticResource SidebarNavRadioStyle}"
@@ -311,8 +310,8 @@
                                      Command="{Binding NavigateCommand}" CommandParameter="InstallQueue">
                             <Grid>
                                 <StackPanel Orientation="Horizontal">
-                                    <Path Data="{StaticResource IconQueue}" Fill="{DynamicResource BrushCyanSoft}" Width="13" Height="13" Stretch="Uniform" Margin="0,0,9,0" />
-                                    <TextBlock Text="Очередь установки" />
+                                    <Image Source="{StaticResource SidebarActionInstallQueue}" Width="20" Height="20" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,9,0" />
+                                    <TextBlock VerticalAlignment="Center" Text="Очередь установки" />
                                 </StackPanel>
                                 <Border HorizontalAlignment="Right" CornerRadius="8" Padding="5,0" Background="{DynamicResource BrushPurpleDim}"
                                         Visibility="{Binding QueueCount, Converter={StaticResource PositiveIntToVisibilityConverter}}">
@@ -324,8 +323,8 @@
                                      IsChecked="{Binding ActiveSection, Converter={StaticResource EqualsToBoolConverter}, ConverterParameter=InstallHistory, Mode=OneWay}"
                                      Command="{Binding NavigateCommand}" CommandParameter="InstallHistory">
                             <StackPanel Orientation="Horizontal">
-                                <Path Data="{StaticResource IconHistory}" Fill="{DynamicResource BrushBlueSoft}" Width="13" Height="13" Stretch="Uniform" Margin="0,0,9,0" />
-                                <TextBlock Text="История установок" />
+                                <Image Source="{StaticResource SidebarActionInstallHistory}" Width="20" Height="20" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,9,0" />
+                                <TextBlock VerticalAlignment="Center" Text="История установок" />
                             </StackPanel>
                         </RadioButton>
 
@@ -335,38 +334,38 @@
                                      IsChecked="{Binding ActiveSection, Converter={StaticResource EqualsToBoolConverter}, ConverterParameter=Sources, Mode=OneWay}"
                                      Command="{Binding NavigateCommand}" CommandParameter="Sources">
                             <StackPanel Orientation="Horizontal">
-                                <Path Data="{StaticResource IconLink}" Fill="{DynamicResource BrushSuccess}" Width="13" Height="13" Stretch="Uniform" Margin="0,0,9,0" />
-                                <TextBlock Text="Источники" />
+                                <Image Source="{StaticResource SidebarActionSources}" Width="20" Height="20" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,9,0" />
+                                <TextBlock VerticalAlignment="Center" Text="Источники" />
                             </StackPanel>
                         </RadioButton>
                         <RadioButton GroupName="MainNav" Style="{StaticResource SidebarNavRadioStyle}"
                                      IsChecked="{Binding ActiveSection, Converter={StaticResource EqualsToBoolConverter}, ConverterParameter=ManageApps, Mode=OneWay}"
                                      Command="{Binding NavigateCommand}" CommandParameter="ManageApps">
                             <StackPanel Orientation="Horizontal">
-                                <Path Data="{StaticResource IconManage}" Fill="{DynamicResource BrushPurpleSoft}" Width="13" Height="13" Stretch="Uniform" Margin="0,0,9,0" />
-                                <TextBlock Text="Управление каталогом" />
+                                <Image Source="{StaticResource SidebarActionManageApps}" Width="20" Height="20" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,9,0" />
+                                <TextBlock VerticalAlignment="Center" Text="Управление каталогом" />
                             </StackPanel>
                         </RadioButton>
                         <Button Style="{StaticResource SidebarUtilityButtonStyle}" Margin="6,1" Padding="10,7"
                                 Command="{Binding ScanProgramsCommand}">
                             <StackPanel Orientation="Horizontal">
-                                <Path Data="{StaticResource IconScan}" Fill="{DynamicResource BrushCyanSoft}" Width="13" Height="13" Stretch="Uniform" Margin="0,0,9,0" />
-                                <TextBlock Text="Сканировать USB" FontSize="12.5" />
+                                <Image Source="{StaticResource SidebarActionScanPrograms}" Width="20" Height="20" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,9,0" />
+                                <TextBlock VerticalAlignment="Center" Text="Сканировать USB" FontSize="12.5" />
                             </StackPanel>
                         </Button>
                         <Button Style="{StaticResource SidebarUtilityButtonStyle}" Margin="6,1" Padding="10,7"
                                 Command="{Binding UsbDiagnosticsCommand}" AutomationProperties.Name="Диагностика USB"
                                 AutomationProperties.AutomationId="UsbDiagnosticsButton">
                             <StackPanel Orientation="Horizontal">
-                                <Path Data="{StaticResource IconScan}" Fill="{DynamicResource BrushCyanSoft}" Width="13" Height="13" Stretch="Uniform" Margin="0,0,9,0" />
-                                <TextBlock Text="Диагностика USB" FontSize="12.5" />
+                                <Image Source="{StaticResource SidebarActionUsbDiagnostics}" Width="20" Height="20" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,9,0" />
+                                <TextBlock VerticalAlignment="Center" Text="Диагностика USB" FontSize="12.5" />
                             </StackPanel>
                         </Button>
                         <Button Style="{StaticResource SidebarUtilityButtonStyle}" Margin="6,1" Padding="10,7"
                                 Command="{Binding OpenAddAppsGuideCommand}">
                             <StackPanel Orientation="Horizontal">
-                                <Path Data="{StaticResource IconLog}" Fill="{DynamicResource BrushSuccess}" Width="13" Height="13" Stretch="Uniform" Margin="0,0,9,0" />
-                                <TextBlock Text="Как добавить программы" FontSize="12.5" />
+                                <Image Source="{StaticResource SidebarActionOpenAddAppsGuide}" Width="20" Height="20" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,9,0" />
+                                <TextBlock VerticalAlignment="Center" Text="Как добавить программы" FontSize="12.5" />
                             </StackPanel>
                         </Button>
 
@@ -375,23 +374,23 @@
                         <Button Style="{StaticResource SidebarUtilityButtonStyle}" Margin="6,1" Padding="10,7"
                                 Command="{Binding AuditAllDrivesCommand}">
                             <StackPanel Orientation="Horizontal">
-                                <Path Data="{StaticResource IconFolder}" Fill="{DynamicResource BrushCyanSoft}" Width="13" Height="13" Stretch="Uniform" Margin="0,0,9,0" />
-                                <TextBlock Text="Проверить диски" FontSize="12.5" />
+                                <Image Source="{StaticResource SidebarActionAuditAllDrives}" Width="20" Height="20" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,9,0" />
+                                <TextBlock VerticalAlignment="Center" Text="Проверить диски" FontSize="12.5" />
                             </StackPanel>
                         </Button>
                         <Button Style="{StaticResource SidebarUtilityButtonStyle}" Margin="6,1" Padding="10,7"
                                 Command="{Binding OpenUsbInfoCommand}">
                             <StackPanel Orientation="Horizontal">
-                                <Path Data="{StaticResource IconUsb}" Fill="{DynamicResource BrushBlueSoft}" Width="13" Height="13" Stretch="Uniform" Margin="0,0,9,0" />
-                                <TextBlock Text="USB / Ventoy / ISO" FontSize="12.5" />
+                                <Image Source="{StaticResource SidebarActionOpenUsbInfo}" Width="20" Height="20" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,9,0" />
+                                <TextBlock VerticalAlignment="Center" Text="USB / Ventoy / ISO" FontSize="12.5" />
                             </StackPanel>
                         </Button>
                         <Button Style="{StaticResource SidebarUtilityButtonStyle}" Margin="6,1" Padding="10,7"
                                 Command="{Binding OpenLogsCommand}">
                             <Grid>
                                 <StackPanel Orientation="Horizontal">
-                                    <Path Data="{StaticResource IconLog}" Fill="{DynamicResource BrushTextMuted}" Width="13" Height="13" Stretch="Uniform" Margin="0,0,9,0" />
-                                    <TextBlock Text="Логи" FontSize="12.5" />
+                                    <Image Source="{StaticResource SidebarActionOpenLogs}" Width="20" Height="20" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,9,0" />
+                                    <TextBlock VerticalAlignment="Center" Text="Логи" FontSize="12.5" />
                                 </StackPanel>
                                 <Border HorizontalAlignment="Right" CornerRadius="8" Padding="5,0" Background="{DynamicResource BrushDangerDim}"
                                         Visibility="{Binding SessionErrorCount, Converter={StaticResource PositiveIntToVisibilityConverter}}">
@@ -402,8 +401,8 @@
                         <Button Style="{StaticResource SidebarSettingsWindowsOnlyStyle}" Margin="6,1" Padding="10,7"
                                 Command="{Binding OpenSettingsCommand}">
                             <StackPanel Orientation="Horizontal">
-                                <Path Data="{StaticResource IconSettings}" Fill="{DynamicResource BrushTextMuted}" Width="13" Height="13" Stretch="Uniform" Margin="0,0,9,0" />
-                                <TextBlock Text="Настройки" FontSize="12.5" />
+                                <Image Source="{StaticResource SidebarActionOpenSettings}" Width="20" Height="20" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,9,0" />
+                                <TextBlock VerticalAlignment="Center" Text="Настройки" FontSize="12.5" />
                             </StackPanel>
                         </Button>
                     </StackPanel>
@@ -421,8 +420,8 @@
                         <Button Style="{StaticResource MacOSSidebarSettingsStyle}" Margin="-4,8,-4,-4" Padding="8,6"
                                 Command="{Binding OpenSettingsCommand}">
                             <StackPanel Orientation="Horizontal">
-                                <Path Data="{StaticResource IconSettings}" Fill="{DynamicResource BrushTextMuted}" Width="14" Height="14" Stretch="Uniform" Margin="0,0,8,0" />
-                                <TextBlock Text="Настройки" FontSize="12" />
+                                <Image Source="{StaticResource SidebarActionOpenSettings}" Width="20" Height="20" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,9,0" />
+                                <TextBlock VerticalAlignment="Center" Text="Настройки" FontSize="12" />
                             </StackPanel>
                         </Button>
                         <TextBlock Text="{Binding AppVersion, StringFormat='Luma-ToolKit · {0}'}" FontSize="10" Foreground="{DynamicResource BrushTextMuted}" Margin="4,6,0,0"

@@ -8,6 +8,44 @@ public sealed class ThemeResourceDictionaryTests
     private static readonly string RepoRoot = FindRepoRoot();
 
     [Fact]
+    public void SidebarIcons_CoverEveryCategoryAndAllActionsWithNativeVectors()
+    {
+        XNamespace xaml = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
+        XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
+        var iconFile = XDocument.Load(Path.Combine(RepoRoot, "src", "LumaToolKit", "Themes", "SidebarIcons.xaml"));
+        var icons = iconFile.Root!.Elements(xaml + "DrawingImage").ToDictionary(e => (string)e.Attribute(x + "Key")!);
+        foreach (var category in LumaToolKit.Core.Utilities.CategoryCatalog.AllSidebarCategories)
+        {
+            Assert.True(icons.ContainsKey("SidebarCategory" + category.Key), category.Key);
+        }
+
+        Assert.Equal(40, icons.Keys.Count(key => key.StartsWith("SidebarCategory", StringComparison.Ordinal)));
+        Assert.Equal(16, icons.Keys.Count(key => key.StartsWith("SidebarAction", StringComparison.Ordinal)));
+        Assert.All(icons.Values, icon =>
+        {
+            Assert.Contains(icon.Descendants(xaml + "RectangleGeometry"), rectangle =>
+                (string?)rectangle.Attribute("Rect") == "0,0,96,96");
+            Assert.True(icon.Descendants(xaml + "GeometryDrawing").Count() > 1);
+        });
+
+        var main = XDocument.Load(Path.Combine(RepoRoot, "src", "LumaToolKit", "Views", "MainWindow.xaml"));
+        var images = main.Descendants(xaml + "Image").Where(e =>
+            ((string?)e.Attribute("Source"))?.StartsWith("{StaticResource SidebarAction", StringComparison.Ordinal) == true).ToArray();
+        Assert.Equal(17, images.Length); // settings appears in both desktop and macOS sidebar.
+        foreach (var image in images)
+        {
+            string key = ((string)image.Attribute("Source")!)["{StaticResource ".Length..^1];
+            Assert.True(icons.ContainsKey(key), key);
+            Assert.Equal("20", (string?)image.Attribute("Width"));
+        }
+
+        Assert.Contains(main.Descendants(xaml + "Image"), e =>
+            (string?)e.Attribute("Source") == "{Binding Key, Converter={StaticResource SidebarCategoryIconConverter}}");
+        Assert.Contains(XDocument.Load(Path.Combine(RepoRoot, "src", "LumaToolKit", "App.xaml")).Descendants(), e =>
+            (string?)e.Attribute("Source") == "Themes/SidebarIcons.xaml");
+    }
+
+    [Fact]
     public void SidebarCategories_UseMainNavigationStyleAndKeepSelectionCommand()
     {
         string windowPath = Path.Combine(RepoRoot, "src", "LumaToolKit", "Views", "MainWindow.xaml");

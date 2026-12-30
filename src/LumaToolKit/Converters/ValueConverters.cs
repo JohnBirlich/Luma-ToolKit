@@ -248,3 +248,17 @@ public sealed class EqualsToVisibilityConverter : IValueConverter
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) =>
         Binding.DoNothing;
 }
+
+/// <summary>Resolves native vector sidebar tiles by the stable category key, not the current theme.</summary>
+public sealed class SidebarCategoryIconConverter : IValueConverter
+{
+    public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
+    {
+        var app = Application.Current;
+        if (app is null) return null;
+        return (value is string key ? app.TryFindResource("SidebarCategory" + key) as ImageSource : null)
+            ?? app.TryFindResource("SidebarCategoryOther") as ImageSource;
+    }
+
+    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => Binding.DoNothing;
+}
