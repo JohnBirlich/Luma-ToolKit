@@ -96,6 +96,28 @@ public sealed class ProgramsStructureServiceTests : IDisposable
         Assert.False(Directory.Exists(Path.Combine(usbLauncher, "Programs")));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SettingsStorageDiscovery_ListsLauncherWithoutCreatingAnyFolders(bool hasPrograms)
+    {
+        string launcherRoot = Path.Combine(_tempRoot, "SettingsStorage");
+        string launcherDir = Path.Combine(launcherRoot, "PortableLauncher");
+        Directory.CreateDirectory(launcherDir);
+        if (hasPrograms)
+            Directory.CreateDirectory(Path.Combine(launcherRoot, "Programs", "CustomExisting"));
+        var paths = new PortablePathService(launcherDir);
+        paths.EnsureLauncherDataDirectories();
+        var service = new ProgramsStructureService(paths, new FileLoggerService(paths), new FakeDriveEnumerator([]));
+        var before = Directory.GetDirectories(launcherRoot, "*", SearchOption.AllDirectories).Order().ToArray();
+        var result = service.AuditAllDrives(apps: [], autoCreateMissingOnExistingPrograms: false,
+            includeLauncherRootEvenIfMissing: true, createGuideFile: false);
+        Assert.Contains(result.Drives, drive => drive.IsLauncherDrive && drive.HasProgramsFolder == hasPrograms);
+        Assert.Equal(0, result.TotalCreatedFolders);
+        Assert.Equal(before, Directory.GetDirectories(launcherRoot, "*", SearchOption.AllDirectories).Order().ToArray());
+        Assert.False(File.Exists(Path.Combine(launcherRoot, "Programs", "HOW_TO_ADD_APPS.txt")));
+    }
+
     [Fact]
     public void AuditAllDrives_IncludesFixedDriveWithPortableMarkers()
     {
