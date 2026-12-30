@@ -377,8 +377,8 @@ jobs:
   publish-release:
     name: Publish or attach verified release assets
     needs: build-windows
-    # One-time opt-in for the explicitly requested v3.6.4 release on main.
-    if: (github.event_name == 'release' && github.event.action == 'published') || (github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.build-windows.outputs.release_tag == 'v3.6.4')
+    # One-time opt-in for the explicitly requested v3.7.0 release on main.
+    if: (github.event_name == 'release' && github.event.action == 'published') || (github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.build-windows.outputs.release_tag == 'v3.7.0')
     concurrency:
       group: ltk-release-${{ needs.build-windows.outputs.release_tag }}
       cancel-in-progress: false
@@ -422,8 +422,8 @@ jobs:
           done
           diff -u <(tr -d '\r' < "$checksums") <(sha256sum -- "$exe" "$zip")
           if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
-            # This branch publishes only v3.6.4 from main after all build checks pass.
-            [[ "$GITHUB_REF" == "refs/heads/main" && "$RELEASE_TAG" == "v3.6.4" ]] || exit 1
+            # This branch publishes only v3.7.0 from main after all build checks pass.
+            [[ "$GITHUB_REF" == "refs/heads/main" && "$RELEASE_TAG" == "v3.7.0" ]] || exit 1
             if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
               echo "Release already exists; leaving its assets and tag untouched."
               exit 0
