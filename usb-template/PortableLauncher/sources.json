@@ -734,26 +734,6 @@
       "isUserFile": false
     },
     {
-      "id": "3dmark-11",
-      "name": "3DMark 11",
-      "officialWebsite": "https://benchmarks.ul.com/3dmark11",
-      "directDownloadUrl": "",
-      "alternativeSource": "https://www.softportal.com/",
-      "alternativeSourceName": "SoftPortal",
-      "publisher": "UL Solutions (Futuremark)",
-      "licenseType": "Freeware (Legacy)",
-      "architecture": "x64",
-      "sha256": "",
-      "requiresAdmin": false,
-      "notes": "Доступен в разделе устаревших бенчмарков UL Benchmarks.",
-      "githubRepo": "",
-      "wingetId": "",
-      "hasPortableVersion": false,
-      "distributionNote": "Устаревший бенчмарк — только установщик 3DMark11-setup.exe (официальный архив UL Benchmarks).",
-      "fallbackDownloadUrls": [],
-      "isUserFile": false
-    },
-    {
       "id": "drweb-online",
       "name": "Dr.Web CureIt! (онлайн-сканер)",
       "officialWebsite": "https://download.drweb.com/",
@@ -1052,26 +1032,6 @@
       "wingetId": "HandBrake.HandBrake",
       "hasPortableVersion": true,
       "distributionNote": "Онлайн-докачка с GitHub Releases (HandBrake/HandBrake) и Microsoft winget-pkgs (HandBrake.HandBrake)."
-    },
-    {
-      "id": "cinebench",
-      "name": "Cinebench",
-      "officialWebsite": "https://www.maxon.net/en/downloads/cinebench-downloads",
-      "directDownloadUrl": "",
-      "fallbackDownloadUrls": [],
-      "isUserFile": false,
-      "alternativeSource": "",
-      "alternativeSourceName": "",
-      "publisher": "Maxon Computer GmbH",
-      "licenseType": "Freeware",
-      "architecture": "x64",
-      "sha256": "",
-      "requiresAdmin": false,
-      "notes": "Проверено в winget-pkgs: Maxon.CinebenchR23.",
-      "githubRepo": "",
-      "wingetId": "Maxon.CinebenchR23",
-      "hasPortableVersion": true,
-      "distributionNote": "Авто-докачка Cinebench R23 через Microsoft winget-pkgs (Maxon.CinebenchR23); новейшую версию можно скачать с maxon.net."
     },
     {
       "id": "ventoy",

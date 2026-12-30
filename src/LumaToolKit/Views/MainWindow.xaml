@@ -414,7 +414,7 @@
                     <StackPanel>
                         <Grid Margin="0,0,0,5">
                             <TextBlock Text="{Binding DriveBadgeText}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextPrimary}" />
-                            <TextBlock Text="{Binding DriveFreeText, StringFormat='{}{0} своб.'}" HorizontalAlignment="Right" FontSize="10" Foreground="{DynamicResource BrushTextMuted}" />
+                            <TextBlock Text="{Binding DriveFreeText, Converter={StaticResource LocalizedFormatConverter}, ConverterParameter='{}{0} своб.'}" HorizontalAlignment="Right" FontSize="10" Foreground="{DynamicResource BrushTextMuted}" />
                         </Grid>
                         <ProgressBar Value="{Binding DriveUsedPercent, Mode=OneWay}" Style="{StaticResource ModernProgressBarStyle}" Height="5" />
                         <Button Style="{StaticResource MacOSSidebarSettingsStyle}" Margin="-4,8,-4,-4" Padding="8,6"

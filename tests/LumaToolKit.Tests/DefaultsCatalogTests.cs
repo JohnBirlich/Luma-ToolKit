@@ -8,7 +8,7 @@ namespace LumaToolKit.Tests;
 
 /// <summary>
 /// Validates shipped default JSON configs in src/LumaToolKit/Defaults/ and usb-template/PortableLauncher/:
-/// - Exact 54-entry program list (6 Shared + 6 selectable browsers + Edge System + 3 Basic + 38 Advanced)
+/// - Exact 52-entry program list (6 Shared + 6 selectable browsers + Edge System + 3 Basic + 36 Advanced)
 /// - Identical byte sync between Defaults/ and usb-template/
 /// - Zero hardcoded absolute paths (no drive letters)
 /// - Verified silent flags only; HTTPS official URLs only
@@ -32,11 +32,11 @@ public sealed class DefaultsCatalogTests
         "rufus", "ventoy", "tinytask", "vscode", "adb-appcontrol", "ddu", "msi-afterburner",
         "process-hacker", "winscp", "nvidia-profile-inspector", "crystaldiskinfo", "revo-uninstaller-pro",
         "total-commander", "speccy", "validrive", "h2testw", "heaven-benchmark", "gpu-z", "cpu-z",
-        "hwinfo", "recuva", "3dmark-11", "drweb-online", "obsidian", "filezilla",
+        "hwinfo", "recuva", "drweb-online", "obsidian", "filezilla",
         // Advanced-only v2.2 (13 new apps)
         "windhawk", "virtualbox", "victoria", "aida64-extreme", "occt",
         "accent-ppr", "accent-zpr", "passcovery-suite", "mumu-player",
-        "tg-ws-proxy", "obs-studio", "handbrake", "cinebench"
+        "tg-ws-proxy", "obs-studio", "handbrake"
     ];
 
     private static readonly string[] ExpectedUserFileIds =
@@ -67,7 +67,7 @@ public sealed class DefaultsCatalogTests
     }
 
     [Fact]
-    public void DefaultAppsJson_HasExact54EntriesWithRelativePathsAndOnlyVerifiedSilentFlags()
+    public void DefaultAppsJson_HasExact52EntriesWithRelativePathsAndOnlyVerifiedSilentFlags()
     {
         string path = Path.Combine(RepoRoot, "src", "LumaToolKit", "Defaults", "apps.json");
         string json = File.ReadAllText(path);
@@ -75,7 +75,7 @@ public sealed class DefaultsCatalogTests
 
         Assert.NotNull(config);
         Assert.Equal(2, config!.SchemaVersion);
-        Assert.Equal(54, config.Applications.Count);
+        Assert.Equal(52, config.Applications.Count);
         Assert.Equal(ExpectedAppIds.OrderBy(x => x), config.Applications.Select(a => a.Id).OrderBy(x => x));
 
         AppEntry torBrowser = Assert.Single(config.Applications, app => app.Id == "browser-tor");
@@ -130,13 +130,13 @@ public sealed class DefaultsCatalogTests
     }
 
     [Fact]
-    public void DefaultSourcesJson_CoversAll54EntriesWithHttpsOfficialUrlsAndUserFileFlags()
+    public void DefaultSourcesJson_CoversAll52EntriesWithHttpsOfficialUrlsAndUserFileFlags()
     {
         string path = Path.Combine(RepoRoot, "src", "LumaToolKit", "Defaults", "sources.json");
         var sources = JsonSerializer.Deserialize<SourcesConfig>(File.ReadAllText(path));
 
         Assert.NotNull(sources);
-        Assert.Equal(54, sources!.Sources.Count);
+        Assert.Equal(52, sources!.Sources.Count);
         Assert.Equal(ExpectedAppIds.OrderBy(x => x), sources.Sources.Select(s => s.Id).OrderBy(x => x));
 
         var actualUserFiles = sources.Sources.Where(s => s.IsUserFile).Select(s => s.Id).OrderBy(x => x).ToArray();
@@ -239,8 +239,8 @@ public sealed class DefaultsCatalogTests
             var apps = new AppsConfigService(paths, logger).Load().Config.Applications;
             var sources = new SourcesService(paths, logger).Load(out _).Sources;
 
-            Assert.Equal(54, apps.Count);
-            Assert.Equal(54, sources.Count);
+            Assert.Equal(52, apps.Count);
+            Assert.Equal(52, sources.Count);
 
             // Unique IDs
             Assert.Equal(apps.Count, apps.Select(a => a.Id).Distinct(StringComparer.OrdinalIgnoreCase).Count());
@@ -248,7 +248,7 @@ public sealed class DefaultsCatalogTests
 
             // Profile counts (Basic / Advanced / Shared). Advanced includes Basic by product rule.
             Assert.Equal(17, apps.Count(a => a.BelongsToProfile(ProfileKeys.Basic)));
-            Assert.Equal(54, apps.Count(a => a.BelongsToProfile(ProfileKeys.Advanced)));
+            Assert.Equal(52, apps.Count(a => a.BelongsToProfile(ProfileKeys.Advanced)));
             Assert.Equal(14, apps.Count(a => a.IsShared));
 
             // System app needs no folder
@@ -256,13 +256,13 @@ public sealed class DefaultsCatalogTests
             Assert.Equal(ProgramType.System, edge.ParsedProgramType);
             Assert.True(string.IsNullOrWhiteSpace(edge.Path));
 
-            // Exactly 52 non-conflicting Programs/ canonical paths
+            // Exactly 50 non-conflicting Programs/ canonical paths
             var programPaths = apps
                 .Where(a => a.MainExecutable.StartsWith("../Programs/", StringComparison.OrdinalIgnoreCase))
                 .Select(a => a.MainExecutable)
                 .ToList();
-            Assert.Equal(52, programPaths.Count);
-            Assert.Equal(52, programPaths.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+            Assert.Equal(50, programPaths.Count);
+            Assert.Equal(50, programPaths.Distinct(StringComparer.OrdinalIgnoreCase).Count());
 
             // 3 user files must NEVER be configured for automatic download
             string[] expectedUserFiles = ["office-pro-plus", "stardesk", "vc-runtimes"];
@@ -277,15 +277,15 @@ public sealed class DefaultsCatalogTests
                 Assert.True(string.IsNullOrWhiteSpace(us.WingetId), $"{uid} must not have wingetId");
             }
 
-            // 44 auto-downloadable, 7 manual-only
+            // 43 auto-downloadable, 6 manual-only
             int autoCount = sources.Count(s => !s.IsUserFile &&
                 (!string.IsNullOrWhiteSpace(s.GitHubRepo) ||
                  !string.IsNullOrWhiteSpace(s.WingetId) ||
                  !string.IsNullOrWhiteSpace(s.DirectDownloadUrl) ||
                  s.FallbackDownloadUrls.Count > 0));
             int manualCount = sources.Count(s => !s.IsUserFile) - autoCount;
-            Assert.Equal(44, autoCount);
-            Assert.Equal(7, manualCount);
+            Assert.Equal(43, autoCount);
+            Assert.Equal(6, manualCount);
 
             // Every populated URL in sources.json must be strictly HTTPS (zero plain HTTP)
             foreach (SourceEntry s in sources)

@@ -113,7 +113,7 @@ public sealed class AppAvailabilityService : IAppAvailabilityService
             if (Directory.Exists(instDir))
             {
                 installerExe = configuredInstaller && explicitFile is not null ? explicitFile :
-                    FindBestExecutableInFolder(instDir, preferInstaller: true, maxDepth: 2, configuredInstaller ? expectedName : null);
+                    FindBestExecutableInFolder(instDir, preferInstaller: true, maxDepth: 2, configuredInstaller ? expectedName : null, discoveredInstallerName: type == ProgramType.Installer && configuredFile is null && entry.Id.StartsWith("folder-", StringComparison.OrdinalIgnoreCase) ? Path.GetFileName(programFolder) : null);
             }
 
             string portDir = Path.Combine(programFolder, "Portable");
@@ -295,6 +295,15 @@ public sealed class AppAvailabilityService : IAppAvailabilityService
             hasPortable,
             hasPackage,
             isPrimaryAvailable);
+
+        if (!isPrimaryAvailable && !isInstalled)
+        {
+            var diagnostics = new UsbCatalogDiagnostics(_paths, this);
+            if (diagnostics.HasSelectablePrimaryCandidate(entry))
+                state = ProgramState.NeedsSelection;
+            else if (diagnostics.HasOfficeUpdateFile(entry))
+                state = ProgramState.UpdateOnly;
+        }
 
         return new AppAvailabilitySnapshot(
             State: state,
@@ -541,7 +550,7 @@ public sealed class AppAvailabilityService : IAppAvailabilityService
         !string.IsNullOrWhiteSpace(path) && SupportedExtensions.Contains(Path.GetExtension(path));
 
     private string? FindBestExecutableInFolder(string folder, bool preferInstaller, int maxDepth, string? expectedName = null,
-        string? discoveredPortableName = null)
+        string? discoveredPortableName = null, string? discoveredInstallerName = null)
     {
         var candidates = new List<string>();
         CollectCandidateFiles(folder, 0, maxDepth, candidates);
@@ -554,7 +563,7 @@ public sealed class AppAvailabilityService : IAppAvailabilityService
             {
                 string name = IdentityStem(Path.GetFileNameWithoutExtension(c));
                 return (canMatchStem && name.StartsWith(key, StringComparison.OrdinalIgnoreCase)) ||
-                    IsKnownVersionedInstaller(folder, expectedName, c);
+                    IsKnownScopedExecutable(folder, expectedName, c);
             }).ToList();
         }
 
@@ -577,6 +586,19 @@ public sealed class AppAvailabilityService : IAppAvailabilityService
             return null;
         }
 
+        // A discovered installer folder may contain runtime helpers. Prefer one exact
+        // top-level app-name EXE, never a helper or a merely similar branded filename.
+        if (discoveredInstallerName is not null && string.IsNullOrWhiteSpace(expectedName))
+        {
+            var matching = candidates.Where(c => string.Equals(Path.GetDirectoryName(c), folder,
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal) &&
+                MatchesPortableFolderIdentity(discoveredInstallerName, c)).ToArray();
+            if (matching.Length == 1) return matching[0];
+            if (candidates.Count == 1 && string.Equals(Path.GetDirectoryName(candidates[0]), folder,
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+                return candidates[0];
+            return null;
+        }
         // Do not guess between two binaries; the user can select the desired file.
         return candidates.Count == 1 ? candidates[0] : null;
     }
@@ -606,12 +628,29 @@ public sealed class AppAvailabilityService : IAppAvailabilityService
         ("Multimedia", "HandBrake", "HandBrake-x86_64-Win_GUI", @"^HandBrake-[0-9]+(?:\.[0-9]+){1,4}-x86_64-Win_GUI\.exe$")
     ];
 
-    private static bool IsKnownVersionedInstaller(string folder, string expectedName, string candidate)
+    private static bool IsKnownScopedExecutable(string folder, string expectedName, string candidate)
     {
         if (!string.Equals(Path.GetDirectoryName(candidate), folder, StringComparison.OrdinalIgnoreCase)) return false;
         DirectoryInfo directory = new(folder);
-        if (!directory.Name.Equals("Installer", StringComparison.OrdinalIgnoreCase) || directory.Parent?.Parent is null)
+        if (directory.Parent?.Parent is null)
             return false;
+        // Explicit vendor filename aliases, scoped to the exact app, category and storage leaf.
+        // Never infer that Revo Uninstaller Free is Pro or that an Office service pack is setup.
+        foreach (var alias in new (string Category, string App, string Leaf, string Expected, string Actual)[]
+        {
+            ("Diagnostics", "Speccy", "Installer", "spsetup", "Speccy.exe"),
+            ("Recovery", "Recuva", "Installer", "rcsetup", "recuva.exe"),
+            ("Security", "DrWeb", "Portable", "cureit", "drwebcureit.exe"),
+            ("Virtualization", "OracleVirtualBox", "Installer", "VirtualBox-win", "OracleVirtualBox.exe")
+        })
+        {
+            if (directory.Name.Equals(alias.Leaf, StringComparison.OrdinalIgnoreCase) &&
+                directory.Parent.Name.Equals(alias.App, StringComparison.OrdinalIgnoreCase) &&
+                directory.Parent.Parent.Name.Equals(alias.Category, StringComparison.OrdinalIgnoreCase) &&
+                expectedName.Equals(alias.Expected, StringComparison.OrdinalIgnoreCase) &&
+                Path.GetFileName(candidate).Equals(alias.Actual, StringComparison.OrdinalIgnoreCase)) return true;
+        }
+        if (!directory.Name.Equals("Installer", StringComparison.OrdinalIgnoreCase)) return false;
         foreach (var alias in VersionedInstallerAliases)
         {
             if (!directory.Parent.Name.Equals(alias.App, StringComparison.OrdinalIgnoreCase) ||

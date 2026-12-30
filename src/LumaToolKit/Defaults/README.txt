@@ -1,4 +1,4 @@
-Luma-ToolKit v3.6.4 — Portable Launcher & Install Manager
+Luma-ToolKit v3.7.0 — Portable Launcher & Install Manager
 ========================================================
 Windows 10/11 x64 | .NET 10 self-contained | USB/Ventoy
 
@@ -51,3 +51,6 @@ Releases: https://github.com/JohnBirlich/Luma-ToolKit/releases/latest
 Issues: https://github.com/JohnBirlich/Luma-ToolKit/issues
 Язык: README.txt (русский) | README.en.txt (English)
 Лицензия: GPL-3.0 (LICENSE)
+
+СИСТЕМНЫЙ DASHBOARD (3.7.0)
+Живые показатели ЦП, ОЗУ, сети и томов. Дополнительные температуры и питание требуют отдельно установленного подписанного драйвера PawnIO (https://pawnio.eu/). Сам LTK работает без повышения прав; доступ к датчикам может запросить UAC один раз за сеанс. Недоступные показатели не подменяются. Лицензии: THIRD_PARTY_NOTICES.txt.

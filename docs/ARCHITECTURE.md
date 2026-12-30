@@ -25,7 +25,7 @@ Luma-ToolKit/
 │   └── LumaToolKit/             # net10.0-windows — чистое WPF-приложение (AssemblyName=Luma-ToolKit)
 │       ├── Assets/                  # luma.ico (9 размеров, 16–256 px), luma-256.png
 │       ├── Converters/              # ValueConverters (+ EqualsToBool / EqualsToVisibility)
-│       ├── Defaults/                # apps.json (54 записи), profiles.json, sources.json (54 источника HTTPS), README.txt
+│       ├── Defaults/                # apps.json (52 записи), profiles.json, sources.json (52 источника HTTPS), README.txt
 │       ├── Native/                  # WindowDwmHelper, TrayIconManager, DeviceChangeListener (WM_DEVICECHANGE)
 │       ├── Services/                # IDialogService, DialogService, IIconExtractorService, IconExtractorService
 │       ├── Themes/                  # Colors.xaml, Icons.xaml, Controls.xaml, ScrollBar.xaml

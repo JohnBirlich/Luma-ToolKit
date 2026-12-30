@@ -60,13 +60,13 @@
                     <RadioButton GroupName="TypeFilter" Content="Доступно" Style="{StaticResource ProfileSegmentRadioStyle}" Margin="0,0,4,4"
                                  IsChecked="{Binding SelectedTypeFilter, Converter={StaticResource EqualsToBoolConverter}, ConverterParameter=Available, Mode=OneWay}"
                                  Command="{Binding SetTypeFilterCommand}" CommandParameter="Available" />
-                    <RadioButton GroupName="TypeFilter" Content="Portable" Style="{StaticResource ProfileSegmentRadioStyle}" Margin="0,0,4,4"
+                    <RadioButton GroupName="TypeFilter" Content="Портативная" Style="{StaticResource ProfileSegmentRadioStyle}" Margin="0,0,4,4"
                                  IsChecked="{Binding SelectedTypeFilter, Converter={StaticResource EqualsToBoolConverter}, ConverterParameter=Portable, Mode=OneWay}"
                                  Command="{Binding SetTypeFilterCommand}" CommandParameter="Portable" />
-                    <RadioButton GroupName="TypeFilter" Content="Installer" Style="{StaticResource ProfileSegmentRadioStyle}" Margin="0,0,4,4"
+                    <RadioButton GroupName="TypeFilter" Content="Установщик" Style="{StaticResource ProfileSegmentRadioStyle}" Margin="0,0,4,4"
                                  IsChecked="{Binding SelectedTypeFilter, Converter={StaticResource EqualsToBoolConverter}, ConverterParameter=Installer, Mode=OneWay}"
                                  Command="{Binding SetTypeFilterCommand}" CommandParameter="Installer" />
-                    <RadioButton GroupName="TypeFilter" Content="Package" Style="{StaticResource ProfileSegmentRadioStyle}" Margin="0,0,4,4"
+                    <RadioButton GroupName="TypeFilter" Content="Пакет" Style="{StaticResource ProfileSegmentRadioStyle}" Margin="0,0,4,4"
                                  IsChecked="{Binding SelectedTypeFilter, Converter={StaticResource EqualsToBoolConverter}, ConverterParameter=Package, Mode=OneWay}"
                                  Command="{Binding SetTypeFilterCommand}" CommandParameter="Package" />
                     <RadioButton GroupName="TypeFilter" Content="Системная" Style="{StaticResource ProfileSegmentRadioStyle}" Margin="0,0,4,4"
@@ -75,6 +75,9 @@
                     <RadioButton GroupName="TypeFilter" Content="Отсутствуют" Style="{StaticResource ProfileSegmentRadioStyle}" Margin="0,0,0,4"
                                  IsChecked="{Binding SelectedTypeFilter, Converter={StaticResource EqualsToBoolConverter}, ConverterParameter=Missing, Mode=OneWay}"
                                  Command="{Binding SetTypeFilterCommand}" CommandParameter="Missing" />
+                    <RadioButton GroupName="TypeFilter" Content="Требуется выбор файла" Style="{StaticResource ProfileSegmentRadioStyle}" Margin="0,0,0,4"
+                                 IsChecked="{Binding SelectedTypeFilter, Converter={StaticResource EqualsToBoolConverter}, ConverterParameter=NeedsSelection, Mode=OneWay}"
+                                 Command="{Binding SetTypeFilterCommand}" CommandParameter="NeedsSelection" />
                 </WrapPanel>
             </DockPanel>
         </Border>
@@ -146,12 +149,12 @@
                                               Visibility="{Binding DataContext.IsCardsView, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVisibilityConverter}}">
                                     <ItemsControl.ItemsPanel>
                                         <ItemsPanelTemplate>
-                                            <WrapPanel Orientation="Horizontal" />
+                                            <WrapPanel Orientation="Horizontal" ItemWidth="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType=ItemsControl}, Converter={StaticResource ResponsiveCardWidthConverter}}" />
                                         </ItemsPanelTemplate>
                                     </ItemsControl.ItemsPanel>
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
-                                            <Border Width="312" Margin="0,0,14,14" Style="{StaticResource AppCardSurfaceStyle}"
+                                            <Border Margin="0,0,14,14" Style="{StaticResource AppCardSurfaceStyle}"
                                                     ToolTip="{Binding PathTooltip}"
                                                     MouseLeftButtonDown="OnCardDoubleClick"
                                                     Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=UserControl}}">
@@ -219,13 +222,13 @@
                                                         </Border>
 
                                                         <StackPanel Grid.Column="1" Margin="11,0,6,0" VerticalAlignment="Center">
-                                                            <StackPanel Orientation="Horizontal">
-                                                                <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="SemiBold"
-                                                                           Foreground="{DynamicResource BrushTextPrimary}" TextTrimming="CharacterEllipsis" MaxWidth="180" />
-                                                                <Path Data="{StaticResource IconShieldFilled}" Fill="{DynamicResource BrushWarning}" Width="11" Height="11" Stretch="Uniform" Margin="5,0,0,0"
+                                                            <DockPanel LastChildFill="True">
+                                                                <Path DockPanel.Dock="Right" Data="{StaticResource IconShieldFilled}" Fill="{DynamicResource BrushWarning}" Width="11" Height="11" Stretch="Uniform" Margin="5,0,0,0"
                                                                       ToolTip="Запуск от имени администратора"
                                                                       Visibility="{Binding RunAsAdmin, Converter={StaticResource BoolToVisibilityConverter}}" />
-                                                            </StackPanel>
+                                                                <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="SemiBold"
+                                                                           Foreground="{DynamicResource BrushTextPrimary}" TextTrimming="CharacterEllipsis" />
+                                                            </DockPanel>
                                                             <TextBlock Text="{Binding CategoryDisplayName}" FontSize="11"
                                                                        Foreground="{Binding CategoryAccentHex, Converter={StaticResource HexToBrushConverter}}" />
                                                         </StackPanel>
@@ -300,7 +303,7 @@
                                                                 CommandParameter="{Binding}" />
                                                         <Button Grid.Column="1" Style="{StaticResource GhostIconButtonStyle}" Width="30" Height="30" Margin="5,0,0,0"
                                                                 ToolTip="Найти и скачать официальную версию из интернета"
-                                                                Visibility="{Binding IsAvailable, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Invert}"
+                                                                Visibility="{Binding IsMissing, Converter={StaticResource BoolToVisibilityConverter}}"
                                                                 Command="{Binding DataContext.FindCardOnlineCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                                 CommandParameter="{Binding}">
                                                             <Path Data="{StaticResource IconDownload}" Fill="{DynamicResource BrushCyanSoft}" Width="13" Height="13" Stretch="Uniform" />

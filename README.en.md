@@ -10,7 +10,7 @@ Luma-ToolKit is a portable Windows 10/11 x64 launcher and installation manager b
 
 ## Highlights
 
-**New in 3.6.4:** restored background icon loading after catalog refreshes and added support for embedded MSI product icons. Missing icons retain the default placeholder. [Release notes](docs/RELEASE_NOTES_v3.6.4.md).
+**New in 3.7.0:** adaptive live system dashboard, optional hardware sensors, expanded Tweaker, more precise installer matching and version selection, responsive grids and bilingual interface. [Release notes](docs/RELEASE_NOTES_v3.7.0.md).
 
 - Catalog with categories, search, filters, profiles and automatic discovery of existing program folders.
 - Source management, confirmed downloads, sequential installation queue and operation history.
@@ -68,6 +68,7 @@ GitHub Actions runs Windows Release build, xUnit, configuration parity, fallback
 
 ## Documentation and license
 
+- [Release notes v3.7.0](docs/RELEASE_NOTES_v3.7.0.md)
 - [Release notes v3.6.4](docs/RELEASE_NOTES_v3.6.4.md)
 - [Release notes v3.6.3](docs/RELEASE_NOTES_v3.6.3.md)
 - [Architecture](docs/ARCHITECTURE.md)

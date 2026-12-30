@@ -25,7 +25,9 @@ public enum ProgramState
     UpdateAvailable = 6,
     Missing = 7,
     SystemAvailable = 8,
-    SystemMissing = 9
+    SystemMissing = 9,
+    NeedsSelection = 10,
+    UpdateOnly = 11
 }
 
 public static class ProgramTypeHelper
@@ -79,13 +81,15 @@ public static class ProgramTypeHelper
     {
         ProgramState.NotDownloaded => "Не загружен",
         ProgramState.InstallerFound => "Установщик найден",
-        ProgramState.PortableFound => "Portable найден",
+        ProgramState.PortableFound => "Портативная версия найдена",
         ProgramState.PackageFound => "Пакет найден",
         ProgramState.Installed => "Установлен",
         ProgramState.UpdateAvailable => "Требуется обновление",
         ProgramState.Missing => "Файл не найден",
         ProgramState.SystemAvailable => "Встроен в Windows",
         ProgramState.SystemMissing => "Не найден в Windows",
+        ProgramState.NeedsSelection => "Требуется выбор файла",
+        ProgramState.UpdateOnly => "Только обновление",
         _ => "Неизвестно"
     };
 
@@ -95,7 +99,7 @@ public static class ProgramTypeHelper
         ProgramState.PortableFound => "#22D3EE",
         ProgramState.InstallerFound => "#A78BFA",
         ProgramState.PackageFound => "#60A5FA",
-        ProgramState.UpdateAvailable => "#FBBF24",
+        ProgramState.UpdateAvailable or ProgramState.NeedsSelection or ProgramState.UpdateOnly => "#FBBF24",
         ProgramState.NotDownloaded => "#94A3B8",
         ProgramState.Missing or ProgramState.SystemMissing => "#F87171",
         _ => "#94A3B8"
@@ -107,7 +111,7 @@ public static class ProgramTypeHelper
         ProgramState.PortableFound => "#2206B6D4",
         ProgramState.InstallerFound => "#247C3AED",
         ProgramState.PackageFound => "#243B82F6",
-        ProgramState.UpdateAvailable => "#26F59E0B",
+        ProgramState.UpdateAvailable or ProgramState.NeedsSelection or ProgramState.UpdateOnly => "#26F59E0B",
         ProgramState.NotDownloaded => "#2264748B",
         ProgramState.Missing or ProgramState.SystemMissing => "#2AEF4444",
         _ => "#2264748B"

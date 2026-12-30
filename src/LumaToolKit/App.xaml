@@ -14,6 +14,9 @@
             </ResourceDictionary.MergedDictionaries>
 
             <!-- Value Converters -->
+            <converters:LocalizedTextConverter x:Key="LocalizedTextConverter" />
+            <converters:LocalizedFormatConverter x:Key="LocalizedFormatConverter" />
+            <converters:ResponsiveCardWidthConverter x:Key="ResponsiveCardWidthConverter" />
             <converters:BoolToVisibilityConverter x:Key="BoolToVisibilityConverter" />
             <converters:NullToVisibilityConverter x:Key="NullToVisibilityConverter" />
             <converters:StringToVisibilityConverter x:Key="StringToVisibilityConverter" />

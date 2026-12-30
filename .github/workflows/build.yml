@@ -259,7 +259,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path $portableDir | Out-Null
           New-Item -ItemType Directory -Force -Path (Join-Path $portableDir "Data") | Out-Null
 
-          # Portable release contains ONLY PortableLauncher\{LICENSE,README.txt,README.en.txt,Luma-ToolKit.exe,apps.json,profiles.json,sources.json,Data\}
+          # Portable release contains ONLY PortableLauncher\{LICENSE,THIRD_PARTY_NOTICES.txt,README.txt,README.en.txt,Luma-ToolKit.exe,apps.json,profiles.json,sources.json,Data\}
           Copy-Item -Path "dist\PortableLauncher\Luma-ToolKit.exe" -Destination (Join-Path $portableDir "Luma-ToolKit.exe") -Force
           Copy-Item -Path "dist\PortableLauncher\apps.json" -Destination (Join-Path $portableDir "apps.json") -Force
           Copy-Item -Path "dist\PortableLauncher\profiles.json" -Destination (Join-Path $portableDir "profiles.json") -Force
@@ -267,6 +267,7 @@ jobs:
           Copy-Item -Path "dist\PortableLauncher\README.txt" -Destination (Join-Path $portableDir "README.txt") -Force
           Copy-Item -Path "dist\PortableLauncher\README.en.txt" -Destination (Join-Path $portableDir "README.en.txt") -Force
           Copy-Item -Path "LICENSE" -Destination (Join-Path $portableDir "LICENSE") -Force
+          Copy-Item -Path "THIRD_PARTY_NOTICES.txt" -Destination (Join-Path $portableDir "THIRD_PARTY_NOTICES.txt") -Force
 
           # Build versioned ZIP archive (derived from Directory.Build.props / release tag)
           $zipName = "Luma-ToolKit-$versionTag-win-x64-portable.zip"

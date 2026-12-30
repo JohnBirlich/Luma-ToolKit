@@ -55,10 +55,15 @@ public sealed class AppCardViewModel : ObservableObject
     public string DeleteActionTooltip => LocalizationService.Translate(IsFolderDerived
         ? "Автоматически найденная папка. Сначала добавьте запись в apps.json."
         : "Удалить карточку (файлы на USB сохраняются)");
-    public string Name => Entry.Name;
+    public string Name => Entry.Id.Equals("office-pro-plus", StringComparison.OrdinalIgnoreCase) &&
+        Entry.Name.Equals("Office Pro Plus", StringComparison.OrdinalIgnoreCase) &&
+        Entry.EffectiveExecutablePath.Replace('\\', '/').Contains("/Office Pro Plus 2007/", StringComparison.OrdinalIgnoreCase)
+        ? "Office Pro Plus 2007" : Entry.Name;
     public string Description => Entry.Description;
     public bool HasDescription => !string.IsNullOrWhiteSpace(Entry.Description);
-    public string DisplayDescription => LocalizationService.Translate(HasDescription ? Entry.Description : "Приложение Luma-ToolKit");
+    public string DisplayDescription => LocalizationService.Translate(State == ProgramState.UpdateOnly
+        ? "Найден пакет обновления Office. Для установки нужен исходный установщик."
+        : HasDescription ? Entry.Description : "Приложение Luma-ToolKit");
 
     public string CategoryKey => _categoryDef.Key;
     public string CategoryDisplayName => LocalizationService.Translate(_categoryDef.DisplayName);
@@ -68,7 +73,10 @@ public sealed class AppCardViewModel : ObservableObject
         OnPropertyChanged(nameof(CategoryDisplayName));
         OnPropertyChanged(nameof(DisplayDescription));
         OnPropertyChanged(nameof(ProgramTypeLabel));
+        OnPropertyChanged(nameof(ProfileScopeLabel));
+        OnPropertyChanged(nameof(FileSizeText));
         OnPropertyChanged(nameof(StateDisplayName));
+        OnPropertyChanged(nameof(DisplayDescription));
         OnPropertyChanged(nameof(SilentModeLabel));
         OnPropertyChanged(nameof(ArgumentsTooltip));
         OnPropertyChanged(nameof(VersionInfoText));
@@ -83,7 +91,7 @@ public sealed class AppCardViewModel : ObservableObject
     public string CategoryIconKey => _categoryDef.IconKey;
 
     public ProgramType ProgramType => Entry.ParsedProgramType;
-    public string ProgramTypeLabel => LocalizationService.Translate(ProgramTypeHelper.GetDisplayName(ProgramType));
+    public string ProgramTypeLabel => LocalizationService.ProgramTypeLabel(ProgramType);
     public string ProgramTypeAccentHex => ProgramTypeHelper.GetBadgeHex(ProgramType);
     public string ProgramTypeBgHex => ProgramTypeHelper.GetBadgeBgHex(ProgramType);
 
@@ -95,7 +103,7 @@ public sealed class AppCardViewModel : ObservableObject
     public bool IsShared => Entry.IsShared;
     public bool IsSelectableBrowser => IsBrowser && !IsSystemApp;
 
-    public string ProfileScopeLabel
+    public string ProfileScopeKey
     {
         get
         {
@@ -105,7 +113,9 @@ public sealed class AppCardViewModel : ObservableObject
         }
     }
 
-    public string ProfileScopeAccentHex => ProfileScopeLabel switch
+    public string ProfileScopeLabel => LocalizationService.Translate(ProfileScopeKey switch { "Shared" => "Общий", "Basic" => "Базовый", _ => "Продвинутый" });
+
+    public string ProfileScopeAccentHex => ProfileScopeKey switch
     {
         "Shared" => "#60A5FA",
         "Basic" => "#A78BFA",
@@ -113,7 +123,7 @@ public sealed class AppCardViewModel : ObservableObject
         _ => "#94A3B8"
     };
 
-    public string ProfileScopeBgHex => ProfileScopeLabel switch
+    public string ProfileScopeBgHex => ProfileScopeKey switch
     {
         "Shared" => "#223B82F6",
         "Basic" => "#228B5CF6",
@@ -138,13 +148,14 @@ public sealed class AppCardViewModel : ObservableObject
     public string StateBgHex => ProgramTypeHelper.GetStateBgHex(_snapshot.State);
 
     public bool IsAvailable => _snapshot.IsPrimaryAvailable;
-    public bool IsMissing => !IsAvailable;
+    public bool NeedsFileSelection => State == ProgramState.NeedsSelection;
+    public bool IsMissing => !IsAvailable && !NeedsFileSelection;
     public bool IsPortablePath => _snapshot.IsPortablePath;
     public string? ResolvedPath => _snapshot.ResolvedPrimaryExecutable;
     public string? ResolvedProgramFolder => _snapshot.ResolvedProgramFolder;
     public string WorkingDirectory => _snapshot.ResolvedWorkingDirectory ?? string.Empty;
     public string FileSizeText => _snapshot.PrimaryFileSizeBytes > 0
-        ? ByteSizeFormatter.Format(_snapshot.PrimaryFileSizeBytes)
+        ? LocalizationService.FormatBytes(_snapshot.PrimaryFileSizeBytes)
         : string.Empty;
 
     public bool HasInstaller => _snapshot.HasInstaller;
@@ -159,7 +170,7 @@ public sealed class AppCardViewModel : ObservableObject
     public string? InstalledVersion => _snapshot.InstalledVersion;
     public string? PrimaryFileVersion => _snapshot.PrimaryFileVersion;
     public bool CanUpdate => _snapshot.CanUpdate;
-    public bool CanQueueForInstall => !IsSystemApp &&
+    public bool CanQueueForInstall => !IsSystemApp && !NeedsFileSelection &&
         (ProgramType is ProgramType.Installer or ProgramType.Package || IsBrowser || IsRuntime || HasInstaller ||
          ProgramType == ProgramType.Portable && HasPortable);
 
@@ -194,6 +205,8 @@ public sealed class AppCardViewModel : ObservableObject
 
     private string GetPrimaryActionLabel()
     {
+            if (State == ProgramState.UpdateOnly) return "Нет установщика";
+            if (NeedsFileSelection) return "Выбрать файл";
             if (IsRuntime) return "Открыть пакет";
             if (IsSystemApp) return IsAvailable ? "Запустить" : "Не найден";
             if (IsBrowser)
@@ -292,6 +305,9 @@ public sealed class AppCardViewModel : ObservableObject
     {
         get
         {
+            if (State == ProgramState.UpdateOnly)
+                return LocalizationService.Translate("Найден пакет обновления Office. Для установки нужен исходный установщик.");
+            if (NeedsFileSelection) return LocalizationService.Translate("Требуется выбор файла");
             if (IsMissing)
             {
                 return LocalizationService.Translate($"Файл не найден: {RelativePath}");
@@ -388,10 +404,12 @@ public sealed class AppCardViewModel : ObservableObject
 
         OnPropertyChanged(nameof(State));
         OnPropertyChanged(nameof(StateDisplayName));
+        OnPropertyChanged(nameof(DisplayDescription));
         OnPropertyChanged(nameof(StateAccentHex));
         OnPropertyChanged(nameof(StateBgHex));
         OnPropertyChanged(nameof(IsAvailable));
         OnPropertyChanged(nameof(IsMissing));
+        OnPropertyChanged(nameof(NeedsFileSelection));
         OnPropertyChanged(nameof(IsPortablePath));
         OnPropertyChanged(nameof(ResolvedPath));
         OnPropertyChanged(nameof(ResolvedProgramFolder));
@@ -522,6 +540,7 @@ public sealed class AppCardViewModel : ObservableObject
         Entry.State = _snapshot.State.ToString();
         OnPropertyChanged(nameof(State));
         OnPropertyChanged(nameof(StateDisplayName));
+        OnPropertyChanged(nameof(DisplayDescription));
         OnPropertyChanged(nameof(StateAccentHex));
         OnPropertyChanged(nameof(StateBgHex));
         OnPropertyChanged(nameof(PrimaryFileVersion));

@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using LumaToolKit.Core.Services;
 
 namespace LumaToolKit.Core.Models;
 
@@ -37,6 +38,8 @@ public sealed class InstallQueueItem
     public required AppEntry Entry { get; init; }
     public required string ProfileKey { get; init; }
     public string? OverrideExecutableRelativePath { get; set; }
+    public UsbFileCandidate? SelectedVersionFile { get; init; }
+    public bool VersionSelectionInvalidated { get; set; }
     public bool UseSilentMode { get; set; }
     public bool RunAsAdmin { get; set; }
     public InstallItemStatus Status { get; set; } = InstallItemStatus.Queued;

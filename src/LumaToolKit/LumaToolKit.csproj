@@ -81,4 +81,22 @@
     <EmbeddedResource Include="Defaults\Win10Tweaker.cmd" />
   </ItemGroup>
 
+  <ItemGroup>
+    <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.6" />
+  </ItemGroup>
+
+  <!-- Embed a closed, self-contained sensor executable. Never run a sibling executable from USB. -->
+  <PropertyGroup>
+    <SensorExe>$(MSBuildProjectDirectory)\..\LTK.Sensors\bin\Release\net10.0-windows\win-x64\publish\LTK.Sensors.exe</SensorExe>
+    <SensorDotnet>$(DOTNET_HOST_PATH)</SensorDotnet>
+    <SensorDotnet Condition="'$(SensorDotnet)' == ''">dotnet</SensorDotnet>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="$(SensorExe)" LogicalName="LTK.Sensors.exe" />
+    <SensorInput Include="..\LTK.Sensors\*.cs;..\LTK.Sensors\*.csproj;Services\DashboardHardware*.cs;Services\DashboardAdapter.cs;..\LumaToolKit.Core\Utilities\DashboardMetrics.cs;..\..\Directory.Build.props" />
+  </ItemGroup>
+  <Target Name="BuildSensorHost" BeforeTargets="PrepareForBuild" Condition="'$(DesignTimeBuild)' != 'true'"
+          Inputs="@(SensorInput)" Outputs="$(SensorExe)">
+    <Exec Command="&quot;$(SensorDotnet)&quot; publish &quot;$(MSBuildProjectDirectory)\..\LTK.Sensors\LTK.Sensors.csproj&quot; -c Release --nologo" />
+  </Target>
 </Project>

@@ -119,7 +119,7 @@ public sealed class UsbAuditRegressionTests : IDisposable
         foreach (var (id, app, expected, actual, type) in new[]
         {
             ("speccy", "Diagnostics/Speccy/Installer", "spsetup.exe", "speecy.exe", ProgramType.Installer),
-            ("recuva", "Recovery/Recuva/Installer", "rcsetup.exe", "recuva.exe", ProgramType.Installer),
+            ("recuva", "Recovery/Recuva/Installer", "rcsetup.exe", "recuvaa.exe", ProgramType.Installer),
             ("ventoy", "BootTools/Ventoy/Portable", "Ventoy2Disk.exe", "Ventoy.exe", ProgramType.Portable)
         })
         {

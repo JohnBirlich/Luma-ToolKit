@@ -6,14 +6,39 @@ namespace LumaToolKit.ViewModels;
 
 public sealed partial class MainViewModel
 {
-    private void OpenUsbDiagnostics()
+    private bool ChooseInstallerVersionForCard(AppCardViewModel card, bool queue, out AppEntry entry, out UsbFileCandidate? selected)
+    {
+        entry = card.Entry;
+        selected = null;
+        if (card.Entry.ParsedProgramType != ProgramType.Installer) return true;
+        long generation = _catalogGeneration;
+        var frozenPaths = new PortablePathService(_paths.BaseDirectory, _paths.CurrentFolderOverrides);
+        frozenPaths.SetExternalStorageRoot(_paths.ActiveStorageRoot);
+        var diagnostics = new UsbCatalogDiagnostics(frozenPaths);
+        var choices = diagnostics.GetInstallerVersionChoices(card.Entry);
+        if (choices.Count < 2) return true;
+        var choice = _dialogs.ChooseInstallerVersion(card.Name, choices, queue);
+        if (choice is null || generation != _catalogGeneration || !CanUseCard(card) || !MediaStillMatches()) return false;
+        if (!diagnostics.TryPrepareVersionInstall(card.Entry, choice, out AppEntry? prepared) || prepared is null)
+        {
+            ShowToast(LocalizationService.IsEnglish ? "The selected installer changed. Choose it again." : "Выбранный установщик изменился. Выберите его заново.", "#F59E0B");
+            return false;
+        }
+        entry = prepared;
+        selected = choice;
+        return true;
+    }
+
+    private void OpenUsbDiagnostics() => OpenUsbDiagnostics(null);
+
+    private void OpenUsbDiagnostics(AppCardViewModel? requestedCard)
     {
         if (!CanStartStorageOperation() || !MediaStillMatches()) return;
         long generation = _catalogGeneration;
         var frozenPaths = new PortablePathService(_paths.BaseDirectory, _paths.CurrentFolderOverrides);
         frozenPaths.SetExternalStorageRoot(_paths.ActiveStorageRoot);
         var diagnostics = new UsbCatalogDiagnostics(frozenPaths);
-        var entries = _allCards.Select(c => c.Entry.Clone()).ToArray();
+        var entries = _allCards.Where(c => requestedCard is null || c == requestedCard).Select(c => c.Entry.Clone()).ToArray();
         var selected = _dialogs.ShowUsbDiagnostics(diagnostics, entries);
         if (selected is not { } choice || generation != _catalogGeneration || !CanStartStorageOperation() || !MediaStillMatches()) return;
         var card = _allCards.FirstOrDefault(c => c.Id == choice.Id);

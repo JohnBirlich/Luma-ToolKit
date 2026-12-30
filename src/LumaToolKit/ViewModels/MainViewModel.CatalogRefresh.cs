@@ -363,6 +363,8 @@ public sealed partial class MainViewModel
         VcRuntimeStatus = null;
         ApplyScriptCatalog(new ScriptCatalogResult([], []));
         foreach (var card in _allCards) card.InvalidateStorage();
+        foreach (var item in QueueItems.Where(item => item.Model.SelectedVersionFile is not null))
+            item.Model.VersionSelectionInvalidated = true;
         _downloadCts?.Cancel();
         _batchDownloadCts?.Cancel();
         if (IsQueueRunning && !IsQueueStopRequested) RequestStopQueue();

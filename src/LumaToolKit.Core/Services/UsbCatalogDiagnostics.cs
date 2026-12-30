@@ -11,7 +11,11 @@ public sealed record UsbMatchRow(string Id, string Name, string Configured, stri
     public bool CanSelect(UsbFileCandidate candidate) => Candidates.Contains(candidate) &&
         (CanBind || CanChooseVersion && UsbCatalogDiagnostics.IsAlternativeVersion(Resolved, candidate.FullPath));
 
-    public string StateLabel => CanChooseVersion ? "Несколько файлов" : State switch
+    public IReadOnlyList<UsbFileCandidate> DisplayedCandidates => CanChooseVersion
+        ? Candidates.Where(file => string.Equals(file.FullPath, Resolved, StringComparison.OrdinalIgnoreCase) || CanSelect(file)).ToArray()
+        : Candidates;
+
+    public string StateLabel => CanChooseVersion ? "Несколько версий" : State switch
     {
         UsbMatchState.Exact => "Точное совпадение", UsbMatchState.Resolved => "Найден другим путём",
         UsbMatchState.NeedsSelection => "Требует выбора", UsbMatchState.Missing => "Файл не найден",
@@ -159,7 +163,7 @@ public sealed class UsbCatalogDiagnostics
             bool canChooseVersion = resolved is not null && string.IsNullOrWhiteSpace(entry.Sha256) &&
                 !incompleteApps.Contains(app) && candidates.Any(f => Paths.Equals(f.FullPath, resolved)) &&
                 candidates.Any(f => IsAlternativeVersion(resolved, f.FullPath));
-            if (canChooseVersion) notice = "В папке есть другие файлы того же формата. Выберите нужную версию вручную.";
+            if (canChooseVersion) notice = "Обнаружены файлы с совпадающим названием и разными версиями. Выберите нужный файл вручную.";
             matches.Add(new(entry.Id, entry.Name, configured, resolved, state, candidates, canBind, notice, canChooseVersion));
         }
         var duplicates = new List<UsbDuplicateGroup>();
@@ -209,6 +213,53 @@ public sealed class UsbCatalogDiagnostics
         return true;
     }
 
+    // Card installation needs only this application's top-level Installer directory,
+    // never a full USB inventory or expensive executable version metadata.
+    public IReadOnlyList<UsbFileCandidate> GetInstallerVersionChoices(AppEntry entry)
+    {
+        if (entry.ParsedProgramType != ProgramType.Installer || !string.IsNullOrWhiteSpace(entry.Sha256)) return [];
+        try
+        {
+            string root = Path.GetFullPath(_paths.ProgramsDirectory);
+            string? literal = LiteralPath(entry.EffectiveExecutablePath);
+            string? app = literal is null ? null : AppFolder(root, literal);
+            if (literal is null || app is null || !IsUnlinkedPath(root) || !IsUnlinkedPath(app)) return [];
+            string? resolved = _availability.Inspect(entry, includeFileVersion: false).ResolvedPrimaryExecutable;
+            string folder = Path.Combine(app, "Installer");
+            if (Path.HasExtension(literal) && Paths.Equals(Path.GetDirectoryName(literal), app)) folder = app;
+            if (!Directory.Exists(folder) || !IsUnlinkedPath(folder)) return [];
+
+            string anchor = resolved is not null && Paths.Equals(Path.GetDirectoryName(resolved), folder) ? resolved :
+                Path.HasExtension(literal) ? literal : Path.Combine(folder, Path.GetFileName(app) + ".exe");
+            // An unresolved default filename is not a license to pick arbitrary helpers.
+            // Compare against the exact configured filename or app folder name.
+            var result = new List<UsbFileCandidate>();
+            foreach (string file in Directory.EnumerateFiles(folder, "*", SearchOption.TopDirectoryOnly))
+            {
+                if (!IsCandidate(root, entry, literal, file) || !IsUnlinkedPath(file) ||
+                    (!Paths.Equals(file, anchor) && !IsAlternativeVersion(anchor, file))) continue;
+                var info = new FileInfo(file);
+                if (info.Exists) result.Add(new(file, Path.GetRelativePath(root, file), info.Length, info.LastWriteTimeUtc));
+            }
+            return result.Count >= 2 ? result.OrderBy(x => x.RelativePath, Paths).ToArray() : [];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { return []; }
+    }
+
+    public bool TryPrepareVersionInstall(AppEntry entry, UsbFileCandidate selected, out AppEntry? prepared)
+    {
+        prepared = null;
+        if (!GetInstallerVersionChoices(entry).Contains(selected) || !StillSameFile(selected)) return false;
+        // An ephemeral execution copy, never written into apps.json.
+        var clone = CreateBinding(entry, selected);
+        clone.Variants = [];
+        clone.AdditionalExecutables = [];
+        prepared = clone;
+        return true;
+    }
+
+    public static bool IsCurrentVersionFile(UsbFileCandidate file) => StillSameFile(file);
+
     // Explicit alternative-file selection is separate from missing-path recovery.
     // Revalidate the previously displayed primary and the selected file on the same media.
     public bool TryCreateVersionBinding(AppEntry entry, UsbFileCandidate candidate, string expectedPrimary, out AppEntry? updated)
@@ -227,10 +278,51 @@ public sealed class UsbCatalogDiagnostics
         return true;
     }
 
-    internal static bool IsAlternativeVersion(string? primary, string candidate) =>
-        primary is not null && !Paths.Equals(primary, candidate) &&
-        Paths.Equals(Path.GetDirectoryName(primary), Path.GetDirectoryName(candidate)) &&
-        Paths.Equals(Path.GetExtension(primary), Path.GetExtension(candidate));
+    internal static bool IsAlternativeVersion(string? primary, string candidate)
+    {
+        if (primary is null || Paths.Equals(primary, candidate) ||
+            !Paths.Equals(Path.GetDirectoryName(primary), Path.GetDirectoryName(candidate)) ||
+            !Paths.Equals(Path.GetExtension(primary), Path.GetExtension(candidate))) return false;
+
+        // A folder may contain several different executables (VentoyPlugson,
+        // Updater, peview, etc.). A shared folder alone is not version identity.
+        string Family(string path, out bool versioned)
+        {
+            string stem = Path.GetFileNameWithoutExtension(path);
+            // LDPlayer's named download stubs encode the major version directly
+            // after the product name. Recognize this exact family only in its
+            // own emulator Installer folder, never across separate app folders.
+            string? parent = Path.GetDirectoryName(path);
+            string? appFolder = parent is null ? null : Path.GetDirectoryName(parent);
+            string? categoryFolder = appFolder is null ? null : Path.GetDirectoryName(appFolder);
+            bool ldPlayerFolder = string.Equals(Path.GetFileName(parent), "Installer", StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(Path.GetFileName(categoryFolder), "Emulators", StringComparison.OrdinalIgnoreCase) &&
+                System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(appFolder) ?? "", @"^LDPlayer\d*$",
+                    System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant,
+                    TimeSpan.FromMilliseconds(50));
+            if (ldPlayerFolder && System.Text.RegularExpressions.Regex.IsMatch(stem, @"^LDPlayer\d+_ens_\d+_ld$",
+                    System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant,
+                    TimeSpan.FromMilliseconds(50)))
+            {
+                versioned = true;
+                return "LDPlayer";
+            }
+            // Preserve explicit architecture names while removing numeric version tokens.
+            stem = System.Text.RegularExpressions.Regex.Replace(stem, @"\b(x86|win)[_-](32|64)\b", "$1$2",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant,
+                TimeSpan.FromMilliseconds(50));
+            string family = System.Text.RegularExpressions.Regex.Replace(stem,
+                @"(?:[-_.\s]v\d+(?:[._]\d+)*|[-_.\s]\d+(?:[._]\d+)+|(?<=[A-Za-z])\d+(?:[._]\d+)+|[-_.\s](?!(?:32|64|86)(?:$|[-_.\s]))\d+)(?=$|[-_.\s])",
+                "", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant,
+                TimeSpan.FromMilliseconds(50));
+            versioned = !string.Equals(stem, family, StringComparison.Ordinal);
+            return new string(family.Where(char.IsLetterOrDigit).ToArray());
+        }
+        string a = Family(primary, out bool aVersioned);
+        string b = Family(candidate, out bool bVersioned);
+        return (aVersioned || bVersioned) && a.Length >= 3 &&
+            string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+    }
 
     private AppEntry CreateBinding(AppEntry entry, UsbFileCandidate candidate)
     {
@@ -270,6 +362,42 @@ public sealed class UsbCatalogDiagnostics
     }
     private static string? AppFolder(string root, string path) => RelativeParts(root, path) is { Length: >= 2 } p
         ? Path.Combine(root, p[0], p[1]) : null;
+    internal bool HasOfficeUpdateFile(AppEntry entry)
+    {
+        if (!entry.Id.Equals("office-pro-plus", StringComparison.OrdinalIgnoreCase)) return false;
+        string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(_paths.ProgramsDirectory));
+        string? literal = LiteralPath(entry.EffectiveExecutablePath);
+        if (literal is null || AppFolder(root, literal) is not { } app) return false;
+        string directory = Path.Combine(app, "Installer");
+        try
+        {
+            if (!Directory.Exists(directory) || !IsUnlinkedPath(directory)) return false;
+            return Directory.EnumerateFiles(directory).Any(file =>
+                Executables.Contains(Path.GetExtension(file)) && IsOfficeUpdate(file) &&
+                IsUnlinkedPath(file) && new FileInfo(file).Length > 0);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    internal bool HasSelectablePrimaryCandidate(AppEntry entry)
+    {
+        string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(_paths.ProgramsDirectory));
+        string? literal = LiteralPath(entry.EffectiveExecutablePath);
+        if (literal is null || AppFolder(root, literal) is not { } app || !Directory.Exists(app)) return false;
+        // Limit this lightweight inspection to the exact app and its immediate storage leaf.
+        foreach (string directory in new[] { app, Path.Combine(app, "Installer"), Path.Combine(app, "Portable"), Path.Combine(app, "Package") })
+        {
+            try
+            {
+                if (!Directory.Exists(directory) || !IsUnlinkedPath(directory)) continue;
+                foreach (string file in Directory.EnumerateFiles(directory))
+                    if (IsCandidate(root, entry, literal, file) && IsUnlinkedPath(file) && new FileInfo(file).Length > 0) return true;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+        return false;
+    }
+
     private static bool IsCandidate(string root, AppEntry entry, string literal, string candidate)
     {
         string? app = AppFolder(root, literal);

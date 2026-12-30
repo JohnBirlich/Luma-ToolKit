@@ -29,6 +29,78 @@ public sealed class InstallationQueueServiceTests : IDisposable
         _availability = new AppAvailabilityService(_paths);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task ExplicitVersionIsUsedOnceAndNeverSubstituted(bool changeFile, bool mediaChanged)
+    {
+        string folder = Path.Combine(_paths.ProgramsDirectory, "Browsers", "Example", "Installer");
+        Directory.CreateDirectory(folder);
+        string v1 = Path.Combine(folder, "Example-v1.exe");
+        string v2 = Path.Combine(folder, "Example-v2.exe");
+        File.WriteAllText(v1, "version one");
+        File.WriteAllText(v2, "version two");
+        File.WriteAllText(Path.Combine(folder, "Updater.exe"), "helper");
+        var entry = new AppEntry
+        {
+            Id = "example", Name = "Example", ProgramType = "Installer",
+            Path = "../Programs/Browsers/Example/Installer/Example-v1.exe",
+            MainExecutable = "../Programs/Browsers/Example/Installer/Example-v1.exe",
+            Arguments = "/old", SilentArguments = "/silent", SupportsSilentInstall = true
+        };
+        var diagnostics = new UsbCatalogDiagnostics(_paths);
+        var choices = diagnostics.GetInstallerVersionChoices(entry);
+        Assert.Equal(2, choices.Count);
+        var selected = Assert.Single(choices, f => f.FullPath == v2);
+        Assert.True(diagnostics.TryPrepareVersionInstall(entry, selected, out var prepared));
+        Assert.NotNull(prepared);
+        Assert.Contains("v1.exe", entry.MainExecutable);
+        Assert.Contains("v2.exe", prepared.MainExecutable);
+        Assert.False(prepared.SupportsSilentInstall);
+        Assert.Empty(prepared.Arguments);
+        var item = new InstallQueueItem
+        {
+            Entry = prepared, ProfileKey = ProfileKeys.Basic, OverrideExecutableRelativePath = selected.FullPath,
+            SelectedVersionFile = selected, VersionSelectionInvalidated = mediaChanged
+        };
+        if (changeFile) File.AppendAllText(v2, "changed");
+        var recorded = new List<ProcessRunRequest>();
+        var service = new InstallationQueueService(_paths, _availability,
+            new FakeProcessRunner(req => { recorded.Add(req); return Task.FromResult(new ProcessRunResult(true, false, 0, null)); }),
+            _logger, verification: new TrustedStubVerifier());
+        await service.ExecuteQueueAsync([item], new InstallExecutionOptions(true));
+        if (changeFile || mediaChanged)
+        {
+            Assert.Empty(recorded);
+            Assert.Equal(InstallItemStatus.SkippedMissing, item.Status);
+        }
+        else
+        {
+            Assert.Equal(v2, Assert.Single(recorded).FileName);
+            Assert.Empty(recorded[0].Arguments);
+            Assert.Equal(InstallItemStatus.Succeeded, item.Status);
+        }
+    }
+
+    [Fact]
+    public void AmbiguousDerivedLdPlayerFolderShowsBothNamedVersionsWithoutHelper()
+    {
+        string folder = Path.Combine(_paths.ProgramsDirectory, "Emulators", "LDPlayer", "Installer");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "LDPlayer9_ens_1001_ld.exe"), "stub");
+        File.WriteAllText(Path.Combine(folder, "LDPlayer14_ens_1397_ld.exe"), "stub");
+        File.WriteAllText(Path.Combine(folder, "Updater.exe"), "helper");
+        var entry = new AppEntry { Id = "folder-ldplayer", Name = "LDPlayer", ProgramType = "Installer", Path = "../Programs/Emulators/LDPlayer" };
+        var service = new UsbCatalogDiagnostics(_paths);
+        var choices = service.GetInstallerVersionChoices(entry);
+        Assert.Equal(2, choices.Count);
+        Assert.DoesNotContain(choices, c => c.FullPath.EndsWith("Updater.exe"));
+        Assert.True(service.TryPrepareVersionInstall(entry, choices[0], out var selected));
+        Assert.NotNull(selected);
+        Assert.Empty(entry.MainExecutable);
+    }
+
     [Fact]
     public async Task ExecuteQueueAsync_RunsSequentiallyAppliesVerifiedSilentFlagsAndWritesHistory()
     {

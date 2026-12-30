@@ -17,7 +17,7 @@ public sealed class InstallQueueItemViewModel : ObservableObject
     public string QueueItemId => Model.QueueItemId;
     public string Name => Model.Entry.Name;
     public string Category => LocalizationService.Translate(Model.Entry.Category);
-    public string ProgramTypeLabel => LocalizationService.Translate(ProgramTypeHelper.GetDisplayName(Model.Entry.ParsedProgramType));
+    public string ProgramTypeLabel => LocalizationService.ProgramTypeLabel(Model.Entry.ParsedProgramType);
     public string RelativePath => Model.OverrideExecutableRelativePath ?? Model.Entry.EffectiveExecutablePath;
     public bool SupportsSilent => Model.Entry.SupportsSilentInstall && !string.IsNullOrWhiteSpace(Model.Entry.SilentArguments);
     public string SilentArgsPreview => LocalizationService.Translate(SupportsSilent ? Model.Entry.SilentArguments : "Только интерактивный режим");
@@ -50,7 +50,7 @@ public sealed class InstallQueueItemViewModel : ObservableObject
         }
     }
 
-    public string ModeBadge => UseSilentMode && SupportsSilent ? "Silent" : "Interactive";
+    public string ModeBadge => LocalizationService.IsEnglish ? (UseSilentMode && SupportsSilent ? "Silent" : "Interactive") : (UseSilentMode && SupportsSilent ? "Тихо" : "Интерактивно");
     public InstallItemStatus Status => Model.Status;
     public string StatusMessage => LocalizationService.Translate(Model.StatusMessage);
 
@@ -58,6 +58,7 @@ public sealed class InstallQueueItemViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(Category));
         OnPropertyChanged(nameof(ProgramTypeLabel));
+        OnPropertyChanged(nameof(ModeBadge));
         OnPropertyChanged(nameof(SilentArgsPreview));
         OnPropertyChanged(nameof(StatusMessage));
         OnPropertyChanged(nameof(StatusLabel));

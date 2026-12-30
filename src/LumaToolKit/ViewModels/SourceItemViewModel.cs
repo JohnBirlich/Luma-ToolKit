@@ -1,3 +1,4 @@
+using LumaToolKit.Services;
 using LumaToolKit.Core.Models;
 
 namespace LumaToolKit.ViewModels;
@@ -23,11 +24,42 @@ public sealed class SourceItemViewModel : ObservableObject
         _allowAlternativeSources = allowAlternativeSources;
     }
 
+    public void RefreshLocalizedProperties()
+    {
+        OnPropertyChanged(nameof(Publisher));
+        OnPropertyChanged(nameof(LicenseType));
+        OnPropertyChanged(nameof(DistributionNote));
+        OnPropertyChanged(nameof(Notes));
+        OnPropertyChanged(nameof(DistributionBadgeText));
+        OnPropertyChanged(nameof(PriorityLabel));
+        OnPropertyChanged(nameof(StatusMessage));
+        OnPropertyChanged(nameof(LocalFileState));
+    }
+
     public SourceEntry Entry { get; }
     public string Id => Entry.Id;
     public string Name => Entry.Name;
-    public string Publisher => string.IsNullOrWhiteSpace(Entry.Publisher) ? "Не указан" : Entry.Publisher;
-    public string LicenseType => Entry.LicenseType;
+    public string Publisher => string.IsNullOrWhiteSpace(Entry.Publisher) ? LocalizationService.Translate("Не указан") : Entry.Publisher;
+    public string LicenseType => LocalizationService.IsEnglish ? Entry.LicenseType : Entry.LicenseType switch
+    {
+        "Commercial" => "Коммерческая",
+        "Commercial (Demo)" => "Коммерческая (демо)",
+        "Commercial (Trial)" => "Коммерческая (пробная)",
+        "Freemium" => "Условно-бесплатная",
+        "Freeware" => "Бесплатная",
+        "Freeware (Basic)" => "Бесплатная (базовая)",
+        "Freeware (Legacy)" => "Бесплатная (устаревшая)",
+        "Freeware (Personal)" => "Бесплатная (личная)",
+        "Freeware (home use)" => "Бесплатная (домашняя)",
+        "Freeware (non-commercial)" => "Бесплатная (некоммерческая)",
+        "Freeware / MIT Core" => "Бесплатная / ядро MIT",
+        "Freeware / Open-source mods" => "Бесплатная / открытые модификации",
+        "GPLv3 (Personal Use)" => "GPLv3 (личное использование)",
+        "Open Source" => "Открытый код",
+        "Shareware" => "Условно-бесплатная",
+        "Trial / Commercial" => "Пробная / коммерческая",
+        _ => Entry.LicenseType
+    };
     public string Architecture => Entry.Architecture;
     public bool RequiresAdmin => Entry.RequiresAdmin;
     public string OfficialWebsite => Entry.OfficialWebsite;
@@ -42,7 +74,7 @@ public sealed class SourceItemViewModel : ObservableObject
     public bool HasWingetId => !string.IsNullOrWhiteSpace(Entry.WingetId);
     public bool CanResolveOnline => !IsUserFile && (HasDirectDownloadUrl || HasFallbackDownloadUrls || HasGitHubRepo || HasWingetId);
     public bool? HasPortableVersion => Entry.HasPortableVersion;
-    public string DistributionNote => Entry.DistributionNote;
+    public string DistributionNote => LocalizationService.Translate(Entry.DistributionNote);
     public bool HasDistributionNote => !string.IsNullOrWhiteSpace(Entry.DistributionNote);
     public string AlternativeSource => Entry.AlternativeSource;
     public string AlternativeSourceName => Entry.AlternativeSourceName;
@@ -50,16 +82,16 @@ public sealed class SourceItemViewModel : ObservableObject
     public bool CanUseAlternativeSource => HasAlternativeSource && _allowAlternativeSources;
     public string Sha256 => Entry.Sha256;
     public bool HasExpectedSha256 => !string.IsNullOrWhiteSpace(Entry.Sha256);
-    public string Notes => Entry.Notes;
+    public string Notes => LocalizationService.Translate(Entry.Notes);
     public bool HasNotes => !string.IsNullOrWhiteSpace(Entry.Notes);
 
     public bool HasDistributionBadge => Entry.HasPortableVersion.HasValue;
-    public string DistributionBadgeText => Entry.HasPortableVersion switch
+    public string DistributionBadgeText => LocalizationService.Translate(Entry.HasPortableVersion switch
     {
-        true => "Есть Portable",
-        false => "Только Installer (нет Portable)",
+        true => "Есть портативная версия",
+        false => "Только установщик",
         null => string.Empty
-    };
+    });
     public string DistributionBadgeHex => Entry.HasPortableVersion == true ? "#22D3EE" : "#FBBF24";
     public string DistributionBadgeBgHex => Entry.HasPortableVersion == true ? "#2206B6D4" : "#26F59E0B";
 
@@ -82,13 +114,13 @@ public sealed class SourceItemViewModel : ObservableObject
         get
         {
             if (IsUserFile) return "Пользовательский файл (вручную)";
-            if (HasDirectDownloadUrl) return "Официальный (прямой URL)";
+            if (HasDirectDownloadUrl) return LocalizationService.Translate("Официальный (прямой URL)");
             if (HasGitHubRepo && HasWingetId) return "GitHub + winget-pkgs";
             if (HasGitHubRepo) return "GitHub Releases (онлайн)";
             if (HasWingetId) return "Microsoft winget-pkgs";
-            if (HasOfficialWebsite) return "Официальный сайт";
-            if (CanUseAlternativeSource) return $"Альтернатива ({AlternativeSourceName})";
-            return "Локальный файл";
+            if (HasOfficialWebsite) return LocalizationService.Translate("Официальный сайт");
+            if (CanUseAlternativeSource) return LocalizationService.Format("Альтернатива ({0})", AlternativeSourceName);
+            return LocalizationService.Translate("Локальный файл");
         }
     }
 
@@ -106,7 +138,7 @@ public sealed class SourceItemViewModel : ObservableObject
 
     public string StatusMessage
     {
-        get => _statusMessage;
+        get => LocalizationService.Translate(_statusMessage);
         set
         {
             if (SetProperty(ref _statusMessage, value))
@@ -126,7 +158,7 @@ public sealed class SourceItemViewModel : ObservableObject
 
     public string LocalFileState
     {
-        get => _localFileState;
+        get => LocalizationService.Translate(_localFileState);
         private set => SetProperty(ref _localFileState, value);
     }
 
@@ -142,7 +174,7 @@ public sealed class SourceItemViewModel : ObservableObject
         if (card is not null)
         {
             HasLocalFile = card.IsAvailable || card.HasInstaller || card.HasPortable;
-            LocalFileState = card.StateDisplayName;
+            LocalFileState = ProgramTypeHelper.GetStateDisplayName(card.State);
             LocalStateAccentHex = card.StateAccentHex;
             TargetRelativeFolder = card.RelativePath;
         }

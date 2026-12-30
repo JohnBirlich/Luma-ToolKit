@@ -1,3 +1,4 @@
+using LumaToolKit.Services;
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.IO;
@@ -265,9 +266,9 @@ public sealed class UsbInfoViewModel : ObservableObject
 
         if (info.IsAvailable)
         {
-            TotalSpaceText = ByteSizeFormatter.Format(info.TotalBytes);
-            UsedSpaceText = ByteSizeFormatter.Format(info.UsedBytes);
-            FreeSpaceText = ByteSizeFormatter.Format(info.FreeBytes);
+            TotalSpaceText = LocalizationService.FormatBytes(info.TotalBytes);
+            UsedSpaceText = LocalizationService.FormatBytes(info.UsedBytes);
+            FreeSpaceText = LocalizationService.FormatBytes(info.FreeBytes);
             UsedPercent = info.UsedPercent;
             PercentSummary = string.Format(
                 CultureInfo.GetCultureInfo("ru-RU"),

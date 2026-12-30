@@ -701,7 +701,7 @@ public sealed class AppEditorViewModel : ObservableObject
         if (exists)
         {
             string size = string.Empty;
-            try { size = $" • {ByteSizeFormatter.Format(new FileInfo(resolved).Length)}"; }
+            try { size = $" • {LocalizationService.FormatBytes(new FileInfo(resolved).Length)}"; }
             catch { /* ignore */ }
 
             FileStatusText = IsSystemType

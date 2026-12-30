@@ -79,7 +79,8 @@ public static class ProgramsFolderCatalog
             foreach (string appDirectory in appDirectories)
             {
                 string fullAppDirectory = Path.GetFullPath(appDirectory);
-                if (registeredFolders.Contains(Normalize(fullAppDirectory))) continue;
+                if (registeredFolders.Contains(Normalize(fullAppDirectory)) ||
+                    RetiredBuiltInCatalog.IsRetiredFolder(categoryFolder, Path.GetFileName(fullAppDirectory))) continue;
 
                 HashSet<string> children;
                 try

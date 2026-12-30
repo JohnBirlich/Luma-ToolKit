@@ -19,6 +19,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\..\src\LumaToolKit\Services\DashboardHardwareReadings.cs" Link="DashboardHardwareReadings.cs" />
     <ProjectReference Include="..\..\src\LumaToolKit.Core\LumaToolKit.Core.csproj" />
   </ItemGroup>
 

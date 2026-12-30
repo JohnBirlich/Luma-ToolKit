@@ -1042,35 +1042,6 @@
       ]
     },
     {
-      "id": "3dmark-11",
-      "name": "3DMark 11",
-      "description": "Классический графический бенчмарк DirectX 11 (Futuremark / UL).",
-      "category": "Benchmarks",
-      "profiles": [
-        "Advanced"
-      ],
-      "programType": "Installer",
-      "path": "../Programs/Benchmarks/3DMark11/Installer/3DMark11-setup.exe",
-      "mainExecutable": "../Programs/Benchmarks/3DMark11/Installer/3DMark11-setup.exe",
-      "additionalExecutables": [],
-      "arguments": "",
-      "silentArguments": "",
-      "supportsSilentInstall": false,
-      "workingDirectory": "",
-      "runAsAdmin": false,
-      "sourceId": "3dmark-11",
-      "architecture": "x64",
-      "sha256": "",
-      "state": "Unknown",
-      "isBrowser": false,
-      "isRuntime": false,
-      "isRecommended": false,
-      "installedDetectPaths": [
-        "%ProgramFiles%/Futuremark/3DMark 11/bin/x64/3DMark11.exe",
-        "%ProgramFiles(x86)%/Futuremark/3DMark 11/bin/x64/3DMark11.exe"
-      ]
-    },
-    {
       "id": "drweb-online",
       "name": "Dr.Web CureIt!",
       "description": "Лечащая утилита Dr.Web CureIt! для разовой антивирусной проверки (требует свежей загрузки с сайта).",
@@ -1457,32 +1428,6 @@
       "workingDirectory": "",
       "runAsAdmin": true,
       "sourceId": "handbrake",
-      "architecture": "x64",
-      "sha256": "",
-      "state": "Unknown",
-      "isBrowser": false,
-      "isRuntime": false,
-      "isRecommended": false,
-      "installedDetectPaths": []
-    },
-    {
-      "id": "cinebench",
-      "name": "Cinebench",
-      "description": "Кроссплатформенный бенчмарк производительности CPU (и GPU в 2024+) от Maxon.",
-      "category": "Benchmarks",
-      "profiles": [
-        "Advanced"
-      ],
-      "programType": "Package",
-      "path": "../Programs/Benchmarks/Cinebench/Portable/Cinebench.exe",
-      "mainExecutable": "../Programs/Benchmarks/Cinebench/Portable/Cinebench.exe",
-      "additionalExecutables": [],
-      "arguments": "",
-      "silentArguments": "",
-      "supportsSilentInstall": false,
-      "workingDirectory": "",
-      "runAsAdmin": false,
-      "sourceId": "cinebench",
       "architecture": "x64",
       "sha256": "",
       "state": "Unknown",

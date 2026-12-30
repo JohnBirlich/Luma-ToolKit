@@ -6,6 +6,29 @@ using System.Windows.Media;
 
 namespace LumaToolKit.Converters;
 
+public sealed class LocalizedTextConverter : IValueConverter
+{
+    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture) =>
+        LumaToolKit.Services.LocalizationService.Translate(value?.ToString());
+    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => Binding.DoNothing;
+}
+
+public sealed class LocalizedFormatConverter : IValueConverter
+{
+    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture) =>
+        LumaToolKit.Services.LocalizationService.Format(parameter?.ToString() ?? "{0}", value);
+    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => Binding.DoNothing;
+}
+
+public sealed class ResponsiveCardWidthConverter : IValueConverter
+{
+    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture) =>
+        LumaToolKit.Core.Utilities.ResponsiveCardLayout.GetSlotWidth(value is double width ? width : 0);
+
+    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) =>
+        Binding.DoNothing;
+}
+
 /// <summary>
 /// Converts bool to Visibility.Visible / Visibility.Collapsed.
 /// </summary>

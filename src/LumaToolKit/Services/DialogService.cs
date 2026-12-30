@@ -158,6 +158,13 @@ public sealed class DialogService : IDialogService
         return dialog.ShowDialog() == true ? dialog.Selection : null;
     }
 
+    public UsbFileCandidate? ChooseInstallerVersion(string appName, IReadOnlyList<UsbFileCandidate> candidates, bool queue)
+    {
+        var dialog = new InstallerVersionDialog(appName, candidates, queue);
+        AttachOwner(dialog);
+        return dialog.ShowDialog() == true ? dialog.Selection : null;
+    }
+
     public void ShowAddAppsGuide()
     {
         var dialog = new AddAppsGuideDialog(_launcher, _programsStructure, _paths.ActiveStorageRoot);
