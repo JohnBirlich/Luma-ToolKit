@@ -8,6 +8,45 @@ public sealed class ThemeResourceDictionaryTests
     private static readonly string RepoRoot = FindRepoRoot();
 
     [Fact]
+    public void ApplicationBrandIconIncludesEveryWindowsSizeAndIsSharedAcrossShellSurfaces()
+    {
+        string appRoot = Path.Combine(RepoRoot, "src", "LumaToolKit");
+        byte[] icon = File.ReadAllBytes(Path.Combine(appRoot, "Assets", "luma.ico"));
+        byte[] png = File.ReadAllBytes(Path.Combine(appRoot, "Assets", "luma-256.png"));
+        Assert.Equal(0, System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(icon.AsSpan(0, 2)));
+        Assert.Equal(1, System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(icon.AsSpan(2, 2)));
+        int count = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(icon.AsSpan(4, 2));
+        Assert.Equal(9, count);
+        Assert.True(icon.Length >= 6 + count * 16);
+        var sizes = new List<int>();
+        for (int i = 0; i < count; i++)
+        {
+            int entry = 6 + i * 16;
+            int width = icon[entry] == 0 ? 256 : icon[entry];
+            int height = icon[entry + 1] == 0 ? 256 : icon[entry + 1];
+            Assert.Equal(width, height);
+            sizes.Add(width);
+            uint length = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(icon.AsSpan(entry + 8, 4));
+            uint offset = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(icon.AsSpan(entry + 12, 4));
+            Assert.True(length > 0 && offset >= 6 + count * 16 && (ulong)offset + length <= (ulong)icon.Length);
+        }
+        Assert.Equal(new[] { 16, 20, 24, 32, 40, 48, 64, 128, 256 }, sizes.Order());
+        Assert.Equal(256, System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(16, 4)));
+        Assert.Equal(256, System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(20, 4)));
+        Assert.Equal(6, png[25]); // RGBA, preserving the transparent corners.
+
+        var project = XDocument.Load(Path.Combine(appRoot, "LumaToolKit.csproj"));
+        Assert.Contains(project.Descendants(), e => e.Name.LocalName == "ApplicationIcon" && e.Value == @"Assets\luma.ico");
+        var window = XDocument.Load(Path.Combine(appRoot, "Views", "MainWindow.xaml"));
+        Assert.Equal("pack://application:,,,/Assets/luma.ico", (string?)window.Root!.Attribute("Icon"));
+        Assert.Contains(window.Descendants(), e => (string?)e.Attribute("Source") == "pack://application:,,,/Assets/luma-256.png");
+        string tray = File.ReadAllText(Path.Combine(appRoot, "Native", "TrayIconManager.cs"));
+        Assert.Contains("Environment.ProcessPath", tray, StringComparison.Ordinal);
+        Assert.Contains("PrivateExtractIconsW(processPath", tray, StringComparison.Ordinal);
+    }
+
+
+    [Fact]
     public void SidebarIcons_CoverEveryCategoryAndAllActionsWithNativeVectors()
     {
         XNamespace xaml = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
