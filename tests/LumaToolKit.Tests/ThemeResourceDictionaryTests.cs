@@ -118,6 +118,18 @@ public sealed class ThemeResourceDictionaryTests
     }
 
     [Fact]
+    public void DashboardSamplesIndependentlyAndPublishesOnlyLatestVisibleGeneration()
+    {
+        string dashboard = File.ReadAllText(Path.Combine(RepoRoot, "src", "LumaToolKit", "Views", "Pages", "SystemDashboard.xaml.cs"));
+        Assert.Contains("new PeriodicTimer(TimeSpan.FromMilliseconds(100))", dashboard, StringComparison.Ordinal);
+        Assert.Contains("Volatile.Write(ref _latestLive", dashboard, StringComparison.Ordinal);
+        Assert.Contains("Volatile.Read(ref _latestLive)", dashboard, StringComparison.Ordinal);
+        Assert.Contains("current.Generation == _generation", dashboard, StringComparison.Ordinal);
+        Assert.Contains("_samplingStop?.Cancel();", dashboard, StringComparison.Ordinal);
+        Assert.Contains("_samplingWorker is { IsCompleted: false }", dashboard, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void LocalLaunch_NoMandatoryAuthorizationAndManifestUsesPerProcessElevation()
     {
         string mainViewModel = File.ReadAllText(Path.Combine(RepoRoot, "src", "LumaToolKit", "ViewModels", "MainViewModel.cs"));

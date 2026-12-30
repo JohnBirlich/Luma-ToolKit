@@ -3809,11 +3809,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void RefreshScripts() => _ = RefreshScriptsAsync();
 
-    internal void ReportDashboardPulse(int samples, double meanMs, bool cpu, bool ram, bool inventory)
+    internal void ReportDashboardPulse(int samples, double meanMs, int displaySamples, double displayMeanMs, bool cpu, bool ram, bool inventory)
     {
         // Only a one-time aggregate; never write hardware identifiers or 10 Hz logs.
         _ = Task.Run(() => _logger.Info("Performance",
-            $"Dashboard pulse: {samples} samples; mean {meanMs:0.0} ms; CPU={cpu}; RAM={ram}; inventory={inventory}."));
+            $"Dashboard pulse: {samples} samples; mean {meanMs:0.0} ms; displayed {displaySamples}, mean {displayMeanMs:0.0} ms; CPU={cpu}; RAM={ram}; inventory={inventory}."));
     }
 
     private bool _diagnosticScriptsDeploying;
