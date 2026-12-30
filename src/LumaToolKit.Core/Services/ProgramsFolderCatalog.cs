@@ -123,7 +123,7 @@ public static class ProgramsFolderCatalog
         HashSet<string> registeredFolders)
     {
         const string prefix = "../Programs/";
-        string relative = configuredPath.Replace('\', '/');
+        string relative = configuredPath.Replace('\\', '/');
         if (!relative.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || !File.Exists(resolved))
             return;
 
