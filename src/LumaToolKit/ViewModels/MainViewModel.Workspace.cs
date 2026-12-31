@@ -5,6 +5,42 @@ namespace LumaToolKit.ViewModels;
 
 public partial class MainViewModel
 {
+    internal Task<List<LibraryDrive>> FindLibrariesAsync()
+    {
+        var home = _paths.UsbContainerDirectory;
+        var programs = _settings.FolderPaths.Programs;
+        return Task.Run(() => LibraryDrive.Find(home, programs));
+    }
+
+    internal bool IsCurrentLibrary(LibraryDrive drive) => string.Equals(
+        System.IO.Path.TrimEndingDirectorySeparator(_paths.ActiveStorageRoot),
+        System.IO.Path.TrimEndingDirectorySeparator(drive.Volume.Root), StringComparison.OrdinalIgnoreCase);
+
+    internal async Task<bool> SelectLibraryAsync(LibraryDrive drive)
+    {
+        if (!CanReloadOrSwitchStorage() || QueueItems.Count > 0 ||
+            !drive.CanSelect(_settings.FolderPaths.Programs)) return false;
+
+        SaveCurrentProfileStateToSettings();
+        var previous = _paths.ActiveStorageRoot;
+        var saved = _settings.SelectedStorageRoot;
+        _paths.SetExternalStorageRoot(drive.Home ? null : drive.Volume.Root);
+        _settings.SelectedStorageRoot = _paths.ActiveStorageRoot;
+        if (!IsCurrentLibrary(drive) || !PersistSettingsSafely())
+        {
+            _paths.SetExternalStorageRoot(previous);
+            _settings.SelectedStorageRoot = saved;
+            return false;
+        }
+
+        OnPropertyChanged(nameof(CurrentSettings));
+        OnPropertyChanged(nameof(ProgramsDirectory));
+        OnPropertyChanged(nameof(ScriptsDirectory));
+        UpdateActiveStorageIndicators();
+        await RefreshStorageContextAsync(reloadIcons: true);
+        return true;
+    }
+
     internal void RecoverQueue(bool discard)
     {
         if (!CanStartStorageOperation() || !MediaStillMatches() || QueueItems.Count > 0) return;

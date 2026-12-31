@@ -57,7 +57,7 @@
                                    FontFamily="{StaticResource AppDisplayFontFamily}"
                                    FontSize="16"
                                    FontWeight="SemiBold" />
-                        <TextBlock Text="Автоопределение относительно Luma-ToolKit.exe без привязки к букве диска"
+                        <TextBlock Text="Смена диска переключает библиотеку без переноса файлов."
                                    FontSize="12"
                                    Foreground="{DynamicResource BrushTextMuted}"
                                    Margin="0,2,0,0" />
@@ -168,13 +168,15 @@
                                 </ProgressBar.Template>
                             </ProgressBar>
 
-                            <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                            <WrapPanel Margin="0,14,0,0">
                                 <Button Content="Открыть корень USB" Style="{StaticResource SecondaryButtonStyle}"
                                         Command="{Binding OpenUsbRootCommand}" Padding="10,6" FontSize="11.5" Margin="0,0,8,0" />
                                 <Button Content="Папка Programs" Style="{StaticResource SecondaryButtonStyle}"
                                         Command="{Binding OpenProgramsCommand}" Padding="10,6" FontSize="11.5" Margin="0,0,8,0" />
-
-                            </StackPanel>
+                                <Button x:Name="ChooseLibrary" Content="Выбрать диск" Style="{StaticResource SecondaryButtonStyle}"
+                                        Click="ChooseLibraryClick" Padding="10,6" FontSize="11.5"/>
+                            </WrapPanel>
+                            <StackPanel x:Name="LibraryOptions" Visibility="Collapsed" Margin="0,8,0,0"/>
                         </StackPanel>
                     </Border>
 

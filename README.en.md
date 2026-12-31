@@ -16,6 +16,12 @@ Luma-ToolKit is a portable Windows 10/11 x64 launcher and installation manager b
 
 **Since 3.7.0:** adaptive live system dashboard, optional hardware sensors, expanded Tweaker, more precise installer matching and version selection, responsive grids and bilingual interface. [Release notes](docs/RELEASE_NOTES_v3.7.0.md).
 
+## Version 4.1.0
+
+Nine dashboard themes, grouped navigation and a drive selector beside Programs in USB details. Switching libraries requires an empty queue and does not move files.
+
+[4.1.0](docs/RELEASE_NOTES_v4.1.0.md)
+
 ## Version 4.0.0
 
 - Updates. Startup checks are optional. Review the version, SHA-256 and signature. A hash checks integrity only. Confirm to close LTK, then reopen it manually. Use the restore button to roll back. If LTK cannot start, close it and compare Data/Backups/ltk-previous.exe with Old in Data/Cache/ltk-swap.json and a trusted checksum for the previous release. Keep a separate copy of the current executable. Restore only Luma-ToolKit.exe and retain JSON files and Data.

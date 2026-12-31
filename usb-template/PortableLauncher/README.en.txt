@@ -1,4 +1,4 @@
-Luma-ToolKit v4.0.0 — Portable Launcher & Install Manager
+Luma-ToolKit v4.1.0 — Portable Launcher & Install Manager
 ========================================================
 Windows 10/11 x64 | .NET 10 self-contained | Ventoy-compatible USB layout
 
@@ -58,6 +58,10 @@ License: GPL-3.0 (see LICENSE)
 
 SYSTEM DASHBOARD (3.7.0)
 Live CPU, RAM, network and volume metrics. Optional temperatures and power require the separately installed official signed PawnIO driver (https://pawnio.eu/). The launcher remains unelevated; sensor access may request UAC once per session. Unsupported readings are shown as unavailable. See THIRD_PARTY_NOTICES.txt.
+
+Version 4.1.0
+
+Nine dashboard themes, grouped navigation and a drive selector beside Programs in USB details. Switching libraries requires an empty queue and does not move files.
 
 Version 4.0.0
 

@@ -260,6 +260,7 @@ public static class ThemeService
         SetBrushResource(resources, "BrushAccentGradient", new LinearGradientBrush(new GradientStopCollection { new(p.Purple, 0), new(Blend(p.Purple, p.Blue, 0.5), 0.55), new(p.Cyan, 1) }, new Point(0, 0), new Point(1, 0)));
         SetBrushResource(resources, "BrushAccentVerticalGradient", new LinearGradientBrush(new GradientStopCollection { new(p.PurpleSoft, 0), new(p.Purple, 0.5), new(p.Cyan, 1) }, new Point(0, 0), new Point(0, 1)));
 
+        SurfaceOptics.Install(resources,p,selected.Name,reduceTransparency);
         InstallThemeResources(applicationResources, resources);
         if (app.MainWindow is Window window)
         {
