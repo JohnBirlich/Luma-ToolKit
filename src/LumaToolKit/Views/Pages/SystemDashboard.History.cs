@@ -105,23 +105,52 @@ public partial class SystemDashboard
             T("ЦП  •  мин / сред / макс   ","CPU  •  min / avg / max   ")+$"{cpu.Min():0.0} / {cpu.Average():0.0} / {cpu.Max():0.0}%";
         double peak = Math.Max(1024,points.Select(p=>Math.Max(p.Received??0,p.Sent??0)).DefaultIfEmpty().Max());
         CpuHistory.Data = Chart(p=>p.Cpu,100);
+        if (CpuWide.Visibility==Visibility.Visible)
+        {
+            string key=(string)GetValue(LayoutKeyProperty);
+            bool columns=key is "Forest" or "Cherry";
+            PlotLine.Visibility=columns?Visibility.Collapsed:Visibility.Visible;
+            HistoryShade.Data=Chart(p=>p.Cpu,100,true,columns);
+        }
         NetworkDownHistory.Data = Chart(p=>p.Received,peak);
         NetworkUpHistory.Data = Chart(p=>p.Sent,peak);
 
-        Geometry Chart(Func<MetricPoint,double?> select,double max)
+        Geometry Chart(Func<MetricPoint,double?> select,double max,bool shade=false,bool columns=false)
         {
             var g = new StreamGeometry();
             using (var ctx = g.Open())
             {
                 DateTimeOffset? previous = null;
+                double lastX=0;
                 foreach (var point in points)
                 {
-                    if (select(point) is not double value) { previous = null; continue; }
+                    if (select(point) is not double value)
+                    {
+                        if (shade && previous!=null) ctx.LineTo(new Point(lastX,40),false,false);
+                        previous=null;
+                        continue;
+                    }
                     var p = new Point(99 - 98 * (now-point.Utc).TotalSeconds/_seconds,39 - 38*Math.Clamp(value/max,0,1));
-                    if (previous == null || (point.Utc-previous.Value).TotalSeconds>2.5) ctx.BeginFigure(p,false,false);
+                    if (columns)
+                    {
+                        double half=36d/_seconds;
+                        ctx.BeginFigure(new Point(p.X-half,39),true,true);
+                        ctx.LineTo(new Point(p.X-half,p.Y),false,false);
+                        ctx.LineTo(new Point(p.X+half,p.Y),false,false);
+                        ctx.LineTo(new Point(p.X+half,39),false,false);
+                        continue;
+                    }
+                    if (previous == null || (point.Utc-previous.Value).TotalSeconds>2.5)
+                    {
+                        if (shade && previous!=null) ctx.LineTo(new Point(lastX,40),false,false);
+                        ctx.BeginFigure(shade?new Point(p.X,40):p,shade,shade);
+                        if (shade) ctx.LineTo(p,false,false);
+                    }
                     else ctx.LineTo(p,true,false);
                     previous = point.Utc;
+                    lastX=p.X;
                 }
+                if (shade && previous!=null) ctx.LineTo(new Point(lastX,40),false,false);
             }
             g.Freeze();
             return g;

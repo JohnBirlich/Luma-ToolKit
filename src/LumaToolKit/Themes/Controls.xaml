@@ -315,16 +315,19 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Border x:Name="RootBorder"
+                    <services:SurfaceOptics Role="Row" Material="{DynamicResource OpticalProfile}" x:Name="RootBorder"
                             Background="{TemplateBinding Background}"
                             BorderBrush="{TemplateBinding BorderBrush}"
                             BorderThickness="{TemplateBinding BorderThickness}"
-                            CornerRadius="7"
+                            CornerRadius="10"
                             Padding="{TemplateBinding Padding}">
                         <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                                           VerticalAlignment="Center" />
-                    </Border>
+                    </services:SurfaceOptics>
                     <ControlTemplate.Triggers>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="RootBorder" Property="BorderBrush" Value="{DynamicResource BrushTextPrimary}" />
+                        </Trigger>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="RootBorder" Property="Background" Value="{DynamicResource BrushSurfaceHover}" />
                             <Setter TargetName="RootBorder" Property="BorderBrush" Value="{DynamicResource BrushBorderDefault}" />
@@ -827,11 +830,11 @@
 
     <!-- v2.0 Sidebar Section Header Label -->
     <Style x:Key="SidebarSectionLabelStyle" TargetType="TextBlock">
-        <Setter Property="Foreground" Value="{DynamicResource BrushTextSubtle}" />
+        <Setter Property="Foreground" Value="{DynamicResource BrushTextMuted}" />
         <Setter Property="FontFamily" Value="{StaticResource AppFontFamily}" />
         <Setter Property="FontSize" Value="9.5" />
         <Setter Property="FontWeight" Value="Bold" />
-        <Setter Property="Margin" Value="12,12,12,4" />
+        <Setter Property="Margin" Value="16,14,12,5" />
     </Style>
 
     <!-- v2.0 Sidebar Navigation Toggle/Button -->
@@ -841,14 +844,14 @@
         <Setter Property="FontSize" Value="13" />
         <Setter Property="FontWeight" Value="Medium" />
         <Setter Property="Padding" Value="10,8" />
-        <Setter Property="Margin" Value="6,2" />
+        <Setter Property="Margin" Value="6,1" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
         <Setter Property="FocusVisualStyle" Value="{StaticResource EmptyFocusVisual}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="RadioButton">
-                    <Border x:Name="NavBorder"
+                    <services:SurfaceOptics Role="Row" Material="{DynamicResource OpticalProfile}" x:Name="NavBorder"
                             Background="Transparent"
                             BorderBrush="Transparent"
                             BorderThickness="1"
@@ -857,18 +860,32 @@
                             SnapsToDevicePixels="True">
                         <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                                           VerticalAlignment="Center" />
-                    </Border>
+                    </services:SurfaceOptics>
                     <ControlTemplate.Triggers>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="NavBorder" Property="BorderBrush" Value="{DynamicResource BrushTextPrimary}" />
+                        </Trigger>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="NavBorder" Property="Background" Value="{DynamicResource BrushNavHover}" />
                             <Setter Property="Foreground" Value="{DynamicResource BrushTextPrimary}" />
                         </Trigger>
                         <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="NavBorder" Property="Selected" Value="True" />
                             <Setter TargetName="NavBorder" Property="Background" Value="{DynamicResource BrushNavActive}" />
                             <Setter TargetName="NavBorder" Property="BorderBrush" Value="{DynamicResource BrushBorderSubtle}" />
                             <Setter Property="Foreground" Value="{DynamicResource BrushTextPrimary}" />
                             <Setter Property="FontWeight" Value="SemiBold" />
                         </Trigger>
+                        <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding GroupName, RelativeSource={RelativeSource Self}}" Value="CategoryNav"/>
+                                <Condition Binding="{Binding DataContext.IsCatalogSection, RelativeSource={RelativeSource AncestorType=Window}}" Value="False"/>
+                            </MultiDataTrigger.Conditions>
+                            <Setter TargetName="NavBorder" Property="Selected" Value="False" />
+                            <Setter TargetName="NavBorder" Property="Background" Value="Transparent" />
+                            <Setter TargetName="NavBorder" Property="BorderBrush" Value="Transparent" />
+                            <Setter Property="FontWeight" Value="Medium" />
+                        </MultiDataTrigger>
                         <Trigger Property="IsPressed" Value="True">
                             <Setter TargetName="NavBorder" Property="Opacity" Value="0.92" />
                         </Trigger>
@@ -932,10 +949,10 @@
 
     <!-- v2.0 Dashboard / Metric Card Container -->
     <Style x:Key="StatCardBorderStyle" TargetType="Border">
-        <Setter Property="Background" Value="{DynamicResource BrushSurface}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource BrushBorderSubtle}" />
+        <Setter Property="Background" Value="{DynamicResource OpticFill}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource OpticEdge}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="14" />
+        <Setter Property="CornerRadius" Value="{DynamicResource PanelRadius}" />
         <Setter Property="Padding" Value="16,14" />
         <Setter Property="SnapsToDevicePixels" Value="True" />
     </Style>

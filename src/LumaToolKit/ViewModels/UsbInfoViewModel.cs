@@ -215,6 +215,15 @@ public sealed class UsbInfoViewModel : ObservableObject
     public ICommand OpenProgramsCommand { get; }
     public ICommand CloseCommand { get; }
 
+    private bool _creating;
+    internal bool Busy => _isLoading || _creating;
+    internal Task LibraryChangedAsync()
+    {
+        FeedbackText = "";
+        OnPropertyChanged(nameof(ProgramsPath));
+        return LoadStatusAsync();
+    }
+
     private async Task LoadStatusAsync()
     {
         if (_isLoading) return;
@@ -354,6 +363,13 @@ public sealed class UsbInfoViewModel : ObservableObject
     }
 
     private async Task CreateMissingFoldersAsync()
+    {
+        _creating = true;
+        try { await CreateFoldersCoreAsync(); }
+        finally { _creating = false; }
+    }
+
+    private async Task CreateFoldersCoreAsync()
     {
         if (!RevalidateMedium()) return;
         var result = await Task.Run(() =>

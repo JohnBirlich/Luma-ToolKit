@@ -57,23 +57,76 @@ public partial class SystemDashboard : UserControl
         Unloaded += OnUnloaded;
         IsVisibleChanged += OnVisibilityChanged;
         SizeChanged += (_, e) => ReflowCards(e.NewSize.Width < 540 ? 1 : e.NewSize.Width < 810 ? 2 : 12);
+        for(int i=0;i<30;i++)
+        {
+            var tick=new Border { BorderThickness=new Thickness(0,0,2,0) };
+            tick.SetResourceReference(Border.BorderBrushProperty,"BrushSurface");
+            MemoryTicks.Children.Add(tick);
+        }
+        SetResourceReference(LayoutKeyProperty,"DashboardLayout");
         ReflowCards(12);
         LocalizeIntervals();
         Duration.SelectedIndex = 0;
     }
 
+    private static readonly DependencyProperty LayoutKeyProperty = DependencyProperty.Register(
+        "LayoutKey",typeof(string),typeof(SystemDashboard),new PropertyMetadata("",(d,_) =>
+        {
+            var dashboard=(SystemDashboard)d;
+            int width=dashboard._columns;
+            dashboard._columns=0;
+            if(width>0) dashboard.ReflowCards(width);
+        }));
+
     private void ReflowCards(int columns)
     {
         if (_columns == columns) return;
         _columns = columns;
+        var id=(string)GetValue(LayoutKeyProperty);
+        bool full=columns==12;
+        bool studio=columns>=2 && id!="MacOS";
+        bool widgets=full && id=="MacOS";
+        bool tall=full && id is "Ocean" or "Forest" or "MacOSDark" or "Cherry";
+        bool memoryPanel=full && id is "LumaDark" or "Midnight" or "Rose" or "MacOSAuto";
+        bool lens=id.StartsWith("MacOS",StringComparison.Ordinal);
+        static Visibility Show(bool yes) => yes ? Visibility.Visible : Visibility.Collapsed;
+        CpuNormal.Visibility=Show(!studio);
+        RamNormal.Visibility=Show(!memoryPanel);
+        CpuWide.Visibility=Show(studio);
+        RamWide.Visibility=Show(memoryPanel);
+        Instrument.Visibility=Show(id!="LumaDark");
+        Readout.Visibility=Show(id=="LumaDark");
+        Plot.Height=id=="LumaDark"?98:128;
+        MemoryTicks.Visibility=Show(id!="Rose");
+        RamWide.VerticalAlignment=VerticalAlignment.Center;
+        GpuNormal.Visibility=Show(columns==1);
+        GpuStrip.Visibility=Show(columns>=2);
+        GpuCard.MinHeight=columns>=2 ? 136 : 220;
+        CpuChartBox.Height=widgets?89:33;
+        ChipBadge.Visibility=Show(full && lens);
+        CpuBrand.FontSize=lens?14:22;
+        CpuFamily.FontSize=lens?23:28;
+        Grid.SetRowSpan(CpuCard,widgets || tall?2:1);
+        Dial.Show(_live?.Cpu);
+        if (IsLoaded) DrawHistory(DateTimeOffset.UtcNow);
         Cards.ColumnDefinitions.Clear();
         Cards.RowDefinitions.Clear();
         for (int c = 0; c < columns; c++)
             Cards.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         (int Row, int Col, int Span)[] layout = columns switch
         {
-            12 => [(0,0,3), (0,3,3), (0,6,6), (1,0,6), (1,6,6), (2,0,6), (2,6,2), (2,8,4)],
-            2 => [(0,0,1), (0,1,1), (1,0,2), (2,0,1), (2,1,1), (3,0,2), (4,0,1), (4,1,1)],
+            // Brand, RAM, board, CPU, GPU, disks, power, network.
+            12 when id=="Midnight" => [(1,0,3),(0,8,4),(1,3,5),(0,0,8),(1,8,4),(2,3,5),(2,0,3),(2,8,4)],
+            12 when id=="Ocean" => [(0,0,4),(1,0,4),(3,0,5),(0,4,8),(2,0,6),(3,5,7),(2,6,2),(2,8,4)],
+            12 when id=="Forest" => [(2,0,3),(0,8,4),(1,8,4),(0,0,8),(2,3,6),(3,4,8),(2,9,3),(3,0,4)],
+            12 when id=="Rose" => [(1,9,3),(0,0,4),(1,4,5),(0,4,8),(1,0,4),(2,0,5),(2,9,3),(2,5,4)],
+            12 when id=="Cherry" => [(2,9,3),(1,0,4),(3,7,5),(0,4,8),(2,4,5),(3,0,7),(0,0,4),(2,0,4)],
+            12 when id=="MacOSDark" => [(0,8,4),(2,0,3),(2,3,6),(0,0,8),(1,8,4),(3,0,7),(2,9,3),(3,7,5)],
+            12 when id=="MacOSAuto" => [(0,0,3),(1,0,4),(0,3,6),(1,4,8),(2,0,5),(2,5,4),(0,9,3),(2,9,3)],
+            12 when widgets => [(0,6,3),(0,9,3),(2,0,5),(0,0,6),(1,6,6),(3,0,12),(2,5,3),(2,8,4)],
+            12 => [(1,0,2),(0,8,4),(1,2,5),(0,0,8),(1,7,5),(2,0,5),(2,5,3),(2,8,4)],
+            2 when id is "Ocean" or "Cherry" or "Rose" => [(0,0,1),(0,1,1),(2,0,1),(1,0,2),(2,1,1),(4,0,2),(3,0,1),(3,1,1)],
+            2 => [(1,0,1),(1,1,1),(2,1,1),(0,0,2),(2,0,1),(3,0,2),(4,0,1),(4,1,1)],
             _ => Enumerable.Range(0, Cards.Children.Count).Select(i => (i, 0, 1)).ToArray()
         };
         for (int r = 0; r <= layout.Max(p => p.Row); r++)
@@ -237,6 +290,7 @@ public partial class SystemDashboard : UserControl
                     _lastPerfSequence = current.Sample.Performance.Sequence;
                     double? ram = _live.TotalRam is ulong t && _live.AvailableRam is ulong a ? DashboardMetrics.UsedPercent(t,a) : null;
                     _history.Add(new(current.Utc,_live.Cpu,_live.Performance.Gpu,ram,_down,_up));
+                    Dial.Show(_live.Cpu);
                     CpuArc.Data = Gauge(_live.Cpu);
                     GpuArc.Data = Gauge(_live.Performance.Gpu);
                     DrawHistory(now);
