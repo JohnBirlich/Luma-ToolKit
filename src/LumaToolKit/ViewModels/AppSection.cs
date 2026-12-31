@@ -15,5 +15,8 @@ public enum AppSection
     ManageApps = 7,
     Scripts = 8,
     VcRuntimes = 9,
+    Updates = 11,
+    Inventory = 12,
+    TweakProfiles = 13,
     Tweaker = 10
 }

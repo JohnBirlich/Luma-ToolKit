@@ -94,6 +94,17 @@
                 <TabItem Header="Структура и дубли">
                     <TextBox x:Name="Report" Margin="8" Background="{DynamicResource BrushBgBase}" Foreground="{DynamicResource BrushTextPrimary}" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Отчёт диагностики"/>
                 </TabItem>
+                <TabItem Header="Обслуживание USB">
+                    <DockPanel Margin="10">
+                        <WrapPanel DockPanel.Dock="Top">
+                            <Button x:Name="ExportButton" Style="{StaticResource SecondaryButtonStyle}" Padding="10,6" Content="HTML / CSV / JSON" Click="Export"/>
+                            <TextBlock x:Name="SpaceSummary" VerticalAlignment="Center" Margin="12,0,0,0" TextWrapping="Wrap"/>
+                        </WrapPanel>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,10,0,0">
+                            <StackPanel x:Name="UsageRows"/>
+                        </ScrollViewer>
+                    </DockPanel>
+                </TabItem>
             </TabControl>
             <Button Grid.Row="3" Margin="0,10,0,0" HorizontalAlignment="Right" Style="{StaticResource SecondaryButtonStyle}" Content="Закрыть" IsCancel="True"/>
         </Grid>

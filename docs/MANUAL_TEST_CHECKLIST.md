@@ -72,3 +72,13 @@
 - [ ] Кнопки диагностики работают: быстрая диагностика, сетевая проверка, создание точки восстановления, включение брандмауэра; DISM/SFC запускается только после подтверждения.
 - [ ] Быстрые настройки открывают соответствующие `ms-settings` / оснастки.
 - [ ] Fallback: развёртывание не перезаписывает пользовательский .cmd, а кнопка запуска использует только встроенный шаблон. Сверить точное восстановление обратимой настройки и отсутствие изменений при попытке отката без снимка.
+
+## 4.0.0 candidate
+
+- [ ] On Windows 10 and 11 x64, copy a 3.7.1 profile to a disposable folder. Compare JSON digests before and after startup. Check keyboard focus, Narrator and Esc in both languages, nine themes and 100–200% scaling at 960, 1180 and 1920 px.
+- [ ] Use fixture releases on NTFS and exFAT. Reject bad metadata, wrong hashes, locks and full media. Interrupt each swap stage and verify recovery with a trusted previous hash.
+- [ ] Compare installed entries against both registry views. Review conflicts and queue without starting a program.
+- [ ] Disconnect a disposable USB drive during download and queue preparation. Substitute another drive at the same letter. Verify no writing or execution. Reconnect the original drive and restore pending steps manually.
+- [ ] Compare synchronized processor and memory counters. Decline sensor UAC, then approve in a separate session. Verify no software GPU substitution.
+- [ ] Open and import profiles without polling. Cancel Apply. In a disposable VM only, confirm selected changes and restore snapshots. Verify missing snapshots block restoration.
+- [ ] Compare USB reports against fixture files and confirm no deletion or mutation.

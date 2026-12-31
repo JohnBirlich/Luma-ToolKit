@@ -22,6 +22,23 @@ public sealed class LocalizationCoverageTests
         }
     }
 
+    [Fact]
+    public void ProfilePageOnlyReadsWindowsOnApplyAndRequiresConsentBeforeWriting()
+    {
+        var path = Path.Combine(AppRoot,"Views","Pages","TweakProfilesPage.xaml");
+        var page = XDocument.Load(path);
+        var actions = page.Descendants().Attributes("Click").Select(a=>a.Value).ToList();
+        Assert.Contains("Apply", actions);
+        Assert.DoesNotContain("Preview", actions);
+        Assert.DoesNotContain("Проверить цели", File.ReadAllText(path));
+        var code = File.ReadAllText(path+".cs");
+        int apply = code.IndexOf("private async void Apply(",StringComparison.Ordinal);
+        int confirm = code.IndexOf("if (!Confirm(prompt",StringComparison.Ordinal);
+        Assert.True(apply > 0 && code.IndexOf("service.GetState(",StringComparison.Ordinal) > apply);
+        Assert.True(confirm > apply && code.IndexOf("service.Apply(",StringComparison.Ordinal) > confirm);
+        Assert.True(code.IndexOf("service.Restore(",StringComparison.Ordinal) > confirm);
+    }
+
     private static HashSet<string> Keys()
     {
         string code = File.ReadAllText(Path.Combine(AppRoot, "Services", "LocalizationService.cs"));

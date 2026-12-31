@@ -400,6 +400,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         AppSection.InstallCenter => "Центр установки программ",
         AppSection.InstallQueue => "Очередь установки",
         AppSection.InstallHistory => "История установок",
+        AppSection.Updates => "Обновление LTK",
+        AppSection.Inventory => "Установленные",
+        AppSection.TweakProfiles => "Профили Tweaker",
         AppSection.Sources => "Источники загрузки и проверка",
         AppSection.ManageApps => "Управление каталогом apps.json",
         AppSection.Scripts => "Скрипты",
@@ -416,6 +419,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         AppSection.InstallCenter => LocalizationService.Format("Отметьте программы профиля {0} и сформируйте последовательную очередь", ActiveProfileShortLabel),
         AppSection.InstallQueue => "Последовательное выполнение без принудительного закрытия запущенных установщиков",
         AppSection.InstallHistory => "Журнал всех запусков установщиков и Visual C++ Runtimes (Data/Logs/install-history.json)",
+        AppSection.Updates => "Стабильные выпуски • GitHub / JohnBirlich / Luma-ToolKit",
+        AppSection.Inventory => "Программы Windows и локальные установщики",
+        AppSection.TweakProfiles => "Проверка целей и восстановление по локальным снимкам",
         AppSection.Sources => "Приоритет: Официальный сайт → SoftPortal (только вручную) → Локальный файл USB",
         AppSection.ManageApps => $"Полный каталог: {_allCards.Count} записей (Shared, Basic, Advanced) · относительные пути",
         AppSection.Scripts => $"Папка ../Scripts/ ({ScriptFilesCount} файлов)",
@@ -1299,6 +1305,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public void OpenProgramsFolderFromExternal() => OpenFolderOrCreate(_paths.ProgramsDirectory, "Programs");
     public void OpenLogsFromExternal() => OpenLogs();
+
+    internal bool MayUpdate => CanStartStorageOperation() && !IsTweakerBusy && !IsQueueRunning;
+    internal void NotifyUpdate(string message) => WarningBanner = message;
 
     private void NavigateToSectionKey(string? key)
     {
@@ -2606,7 +2615,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (!CanStartStorageOperation() || !IsDriveAvailable || IsQueueRunning || QueueItems.Count == 0) return;
         long mediaGeneration = _catalogGeneration;
 
-        int pending = QueueItems.Count(i => i.Status is not InstallItemStatus.Succeeded and not InstallItemStatus.SucceededRebootRequired);
+        int pending = QueueItems.Count(i => i.Status is not (InstallItemStatus.Succeeded or InstallItemStatus.SucceededRebootRequired or InstallItemStatus.LaunchedUnverified or InstallItemStatus.Running));
         if (pending == 0)
         {
             ShowToast("Все элементы очереди уже успешно выполнены.", "#10B981");
@@ -2618,7 +2627,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         preview.AppendLine($"Тихий режим (только с проверенными ключами): {(PreferSilentInstall ? "Да" : "Нет (интерактивно)")}");
         preview.AppendLine($"Докачка отсутствующих с оф. сайтов: {(DownloadMissingBeforeInstall ? "Да (при ошибке сервера — пропуск к следующему)" : "Нет (пропустить отсутствующие)")}");
         preview.AppendLine("Элементы для выполнения:");
-        foreach (var q in QueueItems.Where(i => i.Status is not InstallItemStatus.Succeeded and not InstallItemStatus.SucceededRebootRequired).Take(12))
+        foreach (var q in QueueItems.Where(i => i.Status is not (InstallItemStatus.Succeeded or InstallItemStatus.SucceededRebootRequired or InstallItemStatus.LaunchedUnverified or InstallItemStatus.Running)).Take(12))
         {
             string mode = (PreferSilentInstall || q.UseSilentMode) && q.SupportsSilent
                 ? $"Silent: {q.Model.Entry.SilentArguments}"
@@ -2701,6 +2710,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             ShowToast(
                 $"Очередь завершена: успешно {final.SucceededCount}, ошибок {final.FailedCount}, пропущено {final.SkippedCount}.",
                 final.FailedCount > 0 ? "#F59E0B" : "#10B981");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            ShowToast(LocalizationService.IsEnglish ? "Queue paused. Check the drive and operation results." :
+                "Очередь приостановлена. Проверьте носитель и результат операций.", "#F59E0B");
         }
         finally
         {
@@ -2795,6 +2809,19 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void NotifyQueueChanged()
     {
+        if (QueueItems.Count > 0 && !IsQueueRunning && MediaStillMatches())
+        {
+            try
+            {
+                var journal = new QueueCheckpoint(_paths);
+                var previous = journal.Load();
+                // Do not silently drop an interrupted operation from an earlier process.
+                if (previous == null || previous.Steps.All(s=>!s.Review && (!s.CanRestore ||
+                    QueueItems.Any(q=>q.Model.QueueItemId == s.Operation))))
+                    journal.Save(QueueItems.Select(q=>q.Model));
+            }
+            catch { QueueCurrentOperation = LocalizationService.IsEnglish ? "Queue not saved" : "Очередь не сохранена"; }
+        }
         OnPropertyChanged(nameof(QueueCount));
         OnPropertyChanged(nameof(HasQueueItems));
         OnPropertyChanged(nameof(IsQueueEmpty));

@@ -1,0 +1,37 @@
+<UserControl x:Class="LumaToolKit.Views.Pages.UpdatesPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <UserControl.Resources>
+        <Style TargetType="Button" BasedOn="{StaticResource SecondaryButtonStyle}">
+            <Setter Property="Margin" Value="0,3,7,3" />
+            <Setter Property="Padding" Value="12,7" />
+        </Style>
+        <Style TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource BrushTextPrimary}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+    </UserControl.Resources>
+    <Grid Margin="20,14">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel>
+                <Border Style="{StaticResource StatCardBorderStyle}" Padding="18">
+                    <StackPanel>
+                        <TextBlock x:Name="Current" FontWeight="SemiBold" FontSize="20"/>
+                        <TextBlock x:Name="Latest" FontSize="15" Margin="0,10,0,8"/>
+                        <TextBlock x:Name="Notes" Foreground="{DynamicResource BrushTextSecondary}" MaxHeight="180"/>
+                        <WrapPanel Margin="0,14,0,8">
+                            <Button Content="Проверить обновления" Click="Check"/>
+                            <Button Content="Скачать EXE" x:Name="DownloadButton" Click="Download" IsEnabled="False"/>
+                            <Button Content="Закрыть и применить" x:Name="ApplyButton" Click="Apply" IsEnabled="False"/>
+                            <Button Content="Отменить" Click="Cancel"/>
+                        </WrapPanel>
+                        <TextBlock x:Name="Status" Margin="0,6" />
+                        <CheckBox x:Name="Auto" Content="Проверять GitHub при запуске" Style="{StaticResource ModernCheckBoxStyle}" Click="Remember" Margin="0,12,0,0"/>
+                    </StackPanel>
+                </Border>
+                <TextBlock x:Name="Info" Margin="4,18,4,8" Foreground="{DynamicResource BrushTextSecondary}"/>
+                <Button Content="Вернуть предыдущую версию" HorizontalAlignment="Left" Click="Rollback" x:Name="Restore"/>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</UserControl>

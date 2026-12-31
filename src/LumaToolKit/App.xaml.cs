@@ -21,6 +21,16 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        if (e.Args.FirstOrDefault() == "--ltk-recover")
+        {
+            Shutdown(UpdateSwap.RunRecovery(e.Args));
+            return;
+        }
+        if (e.Args.FirstOrDefault() == "--ltk-apply")
+        {
+            Shutdown(UpdateSwap.RunHelper(e.Args));
+            return;
+        }
         // Ensure WPF uses Russian language metrics/font fallback consistently.
         FrameworkElement.LanguageProperty.OverrideMetadata(
             typeof(FrameworkElement),
@@ -69,6 +79,18 @@ public partial class App : Application
         }
 
         _logger = new FileLoggerService(pathService);
+        try
+        {
+            if (Path.GetFileName(Environment.ProcessPath)?.Equals(UpdateSwap.Live,StringComparison.OrdinalIgnoreCase) == true)
+            {
+                var swap = new UpdateSwap(new VolumeGuard(pathService.BaseDirectory));
+                if (swap.Read()?.Stage is "prepared" or "backed-up") swap.Recover();
+            }
+        }
+        catch (Exception)
+        {
+            _logger.Info("Update", "Незавершённое обновление. Проверьте журнал и резервную копию.");
+        }
         ThemeService.ConfigureLogger(_logger);
         MotionSettings.Initialize(_logger);
         _themeEnvironmentMonitor = new ThemeEnvironmentMonitor(_logger);

@@ -65,7 +65,7 @@ internal sealed class SystemDashboardSampler
         return volumes.OrderBy(v => v.Volume, StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
-    public static DashboardNetwork? ReadNetwork()
+    public static DashboardNetwork? ReadNetwork(string? adapterId = null)
     {
         try
         {
@@ -73,6 +73,7 @@ internal sealed class SystemDashboardSampler
             var ids = new List<string>();
             foreach (var adapter in NetworkInterface.GetAllNetworkInterfaces())
             {
+                if (adapterId != null && adapter.Id != adapterId) continue;
                 if (adapter.OperationalStatus != OperationalStatus.Up ||
                     adapter.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel) continue;
                 var stats = adapter.GetIPStatistics();

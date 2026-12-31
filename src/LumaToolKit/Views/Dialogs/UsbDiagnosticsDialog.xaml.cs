@@ -39,6 +39,9 @@ public partial class UsbDiagnosticsDialog : Window
         using var cts = new CancellationTokenSource();
         _scan = cts;
         _ready = false;
+        UsageRows.Children.Clear();
+        ExportButton.IsEnabled = false;
+        SpaceSummary.Text = "";
         ScanButton.IsEnabled = HashButton.IsEnabled = BindButton.IsEnabled = false;
         StopButton.IsEnabled = true;
         _rows = [];
@@ -49,10 +52,12 @@ public partial class UsbDiagnosticsDialog : Window
         Status.Text = LocalizationService.Translate(deep ? "Сравнение одинаковых размеров по SHA-256. Это может занять несколько минут." : "Чтение структуры и путей программ…");
         try
         {
-            var result = await Task.Run(() => _diagnostics.Scan(_entries, deep, cts.Token), cts.Token);
+            var progress = new Progress<int>(n=> { if (_scan == cts && !_closed) Status.Text = $"SHA-256 • {n}"; });
+            var result = await Task.Run(() => _diagnostics.Scan(_entries, deep, cts.Token,progress), cts.Token);
             if (_closed) return;
             cts.Token.ThrowIfCancellationRequested();
             _ready = true;
+            ShowUsage(result);
             _rows = result.Matches;
             ApplyFilter();
             Status.Text = LocalizationService.Format("{0} | {1} файлов, {2} папок, {3} | Точные: {4}, найдены другим путём: {5}, требуют проверки: {6}",
@@ -129,5 +134,58 @@ public partial class UsbDiagnosticsDialog : Window
         if (!_ready || Matches.SelectedItem is not UsbMatchRow row || Candidates.SelectedItem is not UsbFileCandidate file || !row.CanSelect(file)) return;
         Selection = (row.Id, file, row.CanChooseVersion ? row.Resolved : null);
         DialogResult = true;
+    }
+
+    private UsbDiagnosticReport? _report;
+    private static string T(string ru,string en) => LocalizationService.IsEnglish ? en : ru;
+    private void ShowUsage(UsbDiagnosticReport result)
+    {
+        _report = result;
+        ExportButton.IsEnabled = true;
+        string Size(long? n) => n is long bytes ? LocalizationService.FormatBytes(bytes) : "—";
+        SpaceSummary.Text = T("Свободно ","Free ")+Size(result.Free)+" / "+Size(result.Capacity)+
+            $"   •   {result.Milliseconds} ms   •   "+T("Только обновление: ","Update only: ")+result.UpdatesOnly.Count;
+        void Note(string text)
+        {
+            var label = new TextBlock{Text=text,TextWrapping=TextWrapping.Wrap,Margin=new(0,5,0,6)};
+            label.SetResourceReference(ForegroundProperty,"BrushTextPrimary");
+            UsageRows.Children.Add(label);
+        }
+        Note(T("Предпросмотр очистки • файлы и папки не удаляются","Cleanup preview • files and folders are never deleted"));
+        Note(T("Пустые папки, 0 байт • ","Empty folders, 0 bytes • ")+
+            (result.EmptyAppFolders.Count+result.EmptyVariantFolders.Count)+T("   /   Группы совпадений SHA-256 • ","   /   SHA-256 groups • ")+
+            (result.ComparedContent ? result.DuplicateFiles.Count.ToString() : "—")+
+            T("   /   Подробности на вкладке структуры.","   /   See the structure tab for details."));
+        foreach (var g in result.Usage.GroupBy(x=>x.Category).OrderByDescending(g=>g.Sum(x=>x.Bytes)))
+        {
+            long bytes = g.Sum(x=>x.Bytes);
+            var expand = new Expander{ Header=$"{g.Key}   •   {Size(bytes)}   /   {g.Count()}",Margin=new(0,8,12,4)};
+            expand.SetResourceReference(ForegroundProperty,"BrushTextPrimary");
+            var list = new StackPanel();
+            foreach (var item in g)
+            {
+                string versions = "";
+                var match = result.Matches.FirstOrDefault(m=>m.CanChooseVersion && m.Candidates.Any(c=>
+                    c.RelativePath.StartsWith(item.Folder+System.IO.Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase)));
+                if (match != null) versions = T("  •  Версий: ","  •  Versions: ")+match.DisplayedCandidates.Count;
+                list.Children.Add(new TextBlock{Text=$"{item.Folder}   •   {Size(item.Bytes)}   /   {item.Files}"+versions,Margin=new(18,3,0,3),TextWrapping=TextWrapping.Wrap});
+            }
+            expand.Content = list;
+            UsageRows.Children.Add(expand);
+            UsageRows.Children.Add(new ProgressBar{Maximum=Math.Max(1,result.Bytes),Value=bytes,Height=6,
+                Style=(Style)FindResource("ModernProgressBarStyle"),Margin=new(0,0,12,3)});
+        }
+    }
+
+    private async void Export(object sender,RoutedEventArgs e)
+    {
+        if (!_ready || _report is not { } report) return;
+        var picker = new Microsoft.Win32.SaveFileDialog{FileName="LTK-USB",Filter="HTML|*.html|CSV|*.csv|JSON|*.json"};
+        if (picker.ShowDialog(this)!=true) return;
+        string format = new[]{"html","csv","json"}[picker.FilterIndex-1];
+        string file = picker.FileName;
+        bool english = LocalizationService.IsEnglish;
+        try { await Task.Run(()=>AtomicFileWriter.WriteAllText(file,UsbReportExport.Render(report,format,english))); }
+        catch { Status.Text = T("Ошибка записи","Write failed"); }
     }
 }

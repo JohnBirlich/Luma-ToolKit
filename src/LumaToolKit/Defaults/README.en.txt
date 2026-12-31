@@ -1,4 +1,4 @@
-Luma-ToolKit v3.7.1 — Portable Launcher & Install Manager
+Luma-ToolKit v4.0.0 — Portable Launcher & Install Manager
 ========================================================
 Windows 10/11 x64 | .NET 10 self-contained | Ventoy-compatible USB layout
 
@@ -35,7 +35,7 @@ APP ICONS (3.6.4)
 Icons load in the background from suitable EXE and MSI resources.
 A default placeholder is shown when no product icon is available.
 Reading icons does not run or install applications. The Luma application
-icon is verified against all nine source ICO frames before release.
+icon is verified against all nine source ICO frames before deployment.
 Theme changes retain product icons. Missing files, manual selection and
 update-only packages are distinct states. 3DMark 11 and Cinebench are no
 longer bundled catalog entries; existing files are preserved.
@@ -58,3 +58,16 @@ License: GPL-3.0 (see LICENSE)
 
 SYSTEM DASHBOARD (3.7.0)
 Live CPU, RAM, network and volume metrics. Optional temperatures and power require the separately installed official signed PawnIO driver (https://pawnio.eu/). The launcher remains unelevated; sensor access may request UAC once per session. Unsupported readings are shown as unavailable. See THIRD_PARTY_NOTICES.txt.
+
+Version 4.0.0
+
+• Updates. Startup checks are optional. Review the version, SHA-256 and signature. A hash checks integrity only. Confirm to close LTK, then reopen it manually. Use the restore button to roll back. If LTK cannot start, close it and compare Data/Backups/ltk-previous.exe with Old in Data/Cache/ltk-swap.json and a trusted checksum for the previous release. Keep a separate copy of the current executable. Restore only Luma-ToolKit.exe and retain JSON files and Data.
+• Installed apps. Search by name or publisher. Review uncertain matches and edit links to catalog entries. Adding an installer to the queue does not run it.
+• Queue. Reconnect the original drive and restore the queue manually. Review the installer version and check interrupted installations before starting. Optional partial downloads require SHA-256, byte ranges and a strong ETag.
+• Overview. Select an adapter and history period. A dash means no reading. With PawnIO installed, the separate sensor reader requests UAC once per session. Standard counters remain available if declined.
+• Tweaker profiles. Choose settings, save a profile or export JSON. Opening and importing profiles do not query Windows settings. Choose Apply selected and confirm the listed changes. Restoration requires a local snapshot.
+• USB maintenance. Start SHA-256 comparison manually in USB diagnostics. The cleanup preview retains all files. Review paths and names before sharing HTML, CSV or JSON reports.
+
+If a swap leaves the EXE missing, obtain a trusted SHA-256 for the original EXE. Verify Data/Cache/ltk-apply.exe against that digest before running it. Run the following in PowerShell from PortableLauncher, replacing HASH with the verified value. Recovery only restores an absent executable. If the hash or volume changed, restore a known-good copy manually.
+
+    Start-Process .\Data\Cache\ltk-apply.exe -ArgumentList '--ltk-recover','HASH' -Wait -PassThru

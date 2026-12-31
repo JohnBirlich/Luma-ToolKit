@@ -391,4 +391,40 @@
         <GeometryDrawing Brush="Transparent"><GeometryDrawing.Geometry><EllipseGeometry Center="48,48" RadiusX="12" RadiusY="12"/></GeometryDrawing.Geometry><GeometryDrawing.Pen><Pen Brush="White" Thickness="5" StartLineCap="Round" EndLineCap="Round" DashCap="Round" LineJoin="Round"></Pen></GeometryDrawing.Pen></GeometryDrawing>
         <GeometryDrawing Brush="Transparent"><GeometryDrawing.Geometry><EllipseGeometry Center="48,48" RadiusX="4" RadiusY="4"/></GeometryDrawing.Geometry><GeometryDrawing.Pen><Pen Brush="White" Thickness="5" StartLineCap="Round" EndLineCap="Round" DashCap="Round" LineJoin="Round"></Pen></GeometryDrawing.Pen></GeometryDrawing>
     </DrawingGroup></DrawingImage.Drawing></DrawingImage>
+    <DrawingImage x:Key="SidebarActionUpdates">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Brush="#2563EB">
+                    <GeometryDrawing.Geometry><RectangleGeometry Rect="0,0,96,96" RadiusX="22" RadiusY="22"/></GeometryDrawing.Geometry>
+                </GeometryDrawing>
+                <GeometryDrawing Geometry="M48 22 V57 M33 43 L48 58 63 43 M23 57 V72 H73 V57">
+                    <GeometryDrawing.Pen><Pen Brush="White" Thickness="5" StartLineCap="Round" EndLineCap="Round" LineJoin="Round"/></GeometryDrawing.Pen>
+                </GeometryDrawing>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+    <DrawingImage x:Key="SidebarActionInventory">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Brush="#0F9388">
+                    <GeometryDrawing.Geometry><RectangleGeometry Rect="0,0,96,96" RadiusX="22" RadiusY="22"/></GeometryDrawing.Geometry>
+                </GeometryDrawing>
+                <GeometryDrawing Geometry="M23 23 H42 V42 H23 Z M54 23 H73 V42 H54 Z M23 54 H42 V73 H23 Z M52 63 L60 72 76 53">
+                    <GeometryDrawing.Pen><Pen Brush="White" Thickness="5" StartLineCap="Round" EndLineCap="Round" LineJoin="Round"/></GeometryDrawing.Pen>
+                </GeometryDrawing>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+    <DrawingImage x:Key="SidebarActionTweakProfiles">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Brush="#7C3AED">
+                    <GeometryDrawing.Geometry><RectangleGeometry Rect="0,0,96,96" RadiusX="22" RadiusY="22"/></GeometryDrawing.Geometry>
+                </GeometryDrawing>
+                <GeometryDrawing Geometry="M22 30 H36 M50 30 H74 M22 48 H54 M68 48 H74 M22 66 H29 M43 66 H74 M36 24 H50 V36 H36 Z M54 42 H68 V54 H54 Z M29 60 H43 V72 H29 Z">
+                    <GeometryDrawing.Pen><Pen Brush="White" Thickness="5" StartLineCap="Round" EndLineCap="Round" LineJoin="Round"/></GeometryDrawing.Pen>
+                </GeometryDrawing>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
 </ResourceDictionary>
