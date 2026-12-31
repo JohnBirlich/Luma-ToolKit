@@ -17,7 +17,7 @@ namespace LumaToolKit.Core.Services;
 /// - Checks available free disk space when Content-Length is provided (without ever deleting existing user files).
 /// - Never runs automatically and never executes downloaded files.
 /// </summary>
-public sealed class DownloadService : IDownloadService, IDisposable
+public sealed partial class DownloadService : IDownloadService, IDisposable
 {
     public const int MaxRedirects = 8;
     public const long FreeSpaceSafetyBufferBytes = 16L * 1024 * 1024; // 16 MB safety margin
@@ -160,9 +160,13 @@ public sealed class DownloadService : IDownloadService, IDisposable
         }
 
         string tempFile = string.Empty;
+        VolumeGuard? cacheDrive = null;
         try
         {
-            Directory.CreateDirectory(_paths.CacheDirectory);
+            cacheDrive = new VolumeGuard(_paths.BaseDirectory);
+            var targetDrive = new VolumeGuard(Path.GetPathRoot(Path.GetFullPath(destinationFilePath))!);
+            targetDrive.Check(destinationFilePath);
+            Directory.CreateDirectory(cacheDrive.Check(_paths.CacheDirectory));
             string? destDir = Path.GetDirectoryName(destinationFilePath);
             if (!string.IsNullOrWhiteSpace(destDir))
             {
@@ -231,7 +235,7 @@ public sealed class DownloadService : IDownloadService, IDisposable
             long received = 0;
 
             await using (Stream remoteStream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false))
-            await using (var localStream = new FileStream(tempFile, FileMode.Create, FileAccess.Write, FileShare.None, 1024 * 128, useAsync: true))
+            await using (var localStream = new FileStream(cacheDrive.Check(tempFile), FileMode.CreateNew, FileAccess.Write, FileShare.None, 1024 * 128, useAsync: true))
             {
                 byte[] buffer = new byte[1024 * 64];
                 int read;
@@ -261,6 +265,9 @@ public sealed class DownloadService : IDownloadService, IDisposable
                 await localStream.FlushAsync(cancellationToken).ConfigureAwait(false);
             }
 
+            if (totalBytes.HasValue && totalBytes != received) throw new IOException("Incomplete response");
+            targetDrive.Check(destinationFilePath);
+            cacheDrive.Check(tempFile);
             // Safely back up an existing destination file before replacing.
             if (File.Exists(destinationFilePath))
             {
@@ -277,15 +284,14 @@ public sealed class DownloadService : IDownloadService, IDisposable
                 }
             }
 
-            try
+            if (cacheDrive.Id == targetDrive.Id)
+                File.Move(cacheDrive.Check(tempFile),targetDrive.Check(destinationFilePath),true);
+            else
             {
-                File.Move(tempFile, destinationFilePath, overwrite: true);
-            }
-            catch (IOException)
-            {
-                // Cross-volume fallback (e.g. G:\PortableLauncher\Data\Cache -> C:\Programs\...)
-                File.Copy(tempFile, destinationFilePath, overwrite: true);
-                try { File.Delete(tempFile); } catch { /* cleaned up in finally */ }
+                string copy = destinationFilePath + "." + Guid.NewGuid().ToString("N") + ".part";
+                File.Copy(cacheDrive.Check(tempFile),targetDrive.Check(copy));
+                File.Move(targetDrive.Check(copy),targetDrive.Check(destinationFilePath),true);
+                File.Delete(cacheDrive.Check(tempFile));
             }
             tempFile = string.Empty;
 
@@ -311,7 +317,7 @@ public sealed class DownloadService : IDownloadService, IDisposable
         {
             if (!string.IsNullOrEmpty(tempFile) && File.Exists(tempFile))
             {
-                try { File.Delete(tempFile); } catch { /* ignore cleanup errors */ }
+                try { if (cacheDrive != null) File.Delete(cacheDrive.Check(tempFile)); } catch { /* ignore cleanup errors */ }
             }
         }
     }

@@ -115,6 +115,7 @@ public sealed class InstallationQueueService : IInstallationQueueService
 
         _logger.Info("InstallQueue", $"Запуск очереди установки: элементов {total}, тихий режим при поддержке: {(options.PreferSilentWhenSupported ? "Да" : "Нет")}.");
 
+        QueueCheckpoint? activeJournal = null;
         void MarkPreparationStopped(InstallQueueItem item, int index)
         {
             item.Status = InstallItemStatus.StoppedBeforeStart;
@@ -122,6 +123,7 @@ public sealed class InstallationQueueService : IInstallationQueueService
             item.CompletedAt = DateTime.Now;
             item.ExitCode = null;
             skipped++;
+            activeJournal!.Save(items);
             onItemUpdated?.Invoke(item);
             RecordItemHistory(item, "Stopped");
             ReportProgress(progress, index + 1, total, succeeded, failed, skipped, item, isRunning: true);
@@ -129,9 +131,29 @@ public sealed class InstallationQueueService : IInstallationQueueService
 
         try
         {
+            var checkpoint = activeJournal = new QueueCheckpoint(_paths);
+            checkpoint.Save(items);
+            void Publish(InstallQueueItem changed)
+            {
+                checkpoint.Save(items);
+                onItemUpdated?.Invoke(changed);
+            }
             for (int i = 0; i < total; i++)
             {
                 InstallQueueItem item = items[i];
+
+                if (item.Status is InstallItemStatus.Running or InstallItemStatus.LaunchedUnverified)
+                {
+                    skipped++;
+                    continue;
+                }
+                // Skip entries that are already completed unless user explicitly re-queued them.
+                if (item.Status is InstallItemStatus.Succeeded or InstallItemStatus.SucceededRebootRequired)
+                {
+                    succeeded++;
+                    ReportProgress(progress, i + 1, total, succeeded, failed, skipped, item, isRunning: true);
+                    continue;
+                }
 
                 if (_stopRequested)
                 {
@@ -139,16 +161,8 @@ public sealed class InstallationQueueService : IInstallationQueueService
                     item.StatusMessage = "Остановлено пользователем до запуска";
                     item.CompletedAt = DateTime.Now;
                     skipped++;
-                    onItemUpdated?.Invoke(item);
+                    Publish(item);
                     RecordItemHistory(item, "Stopped");
-                    ReportProgress(progress, i + 1, total, succeeded, failed, skipped, item, isRunning: true);
-                    continue;
-                }
-
-                // Skip entries that are already completed unless user explicitly re-queued them.
-                if (item.Status is InstallItemStatus.Succeeded or InstallItemStatus.SucceededRebootRequired)
-                {
-                    succeeded++;
                     ReportProgress(progress, i + 1, total, succeeded, failed, skipped, item, isRunning: true);
                     continue;
                 }
@@ -161,9 +175,10 @@ public sealed class InstallationQueueService : IInstallationQueueService
                     item.Status = InstallItemStatus.Running;
                     item.StartedAt = DateTime.Now;
                     item.StatusMessage = "Подготовка комплекта Visual C++ Runtimes...";
-                    onItemUpdated?.Invoke(item);
+                    Publish(item);
                     ReportProgress(progress, i, total, succeeded, failed, skipped, item, isRunning: true);
 
+                    checkpoint.Check(_paths.VcRuntimesDirectory);
                     var runtimes = new VcRuntimesService(_paths, _runner, this, _logger);
                     var runtimeResult = await runtimes.RunInstallAllAsync(item.RunAsAdmin, item.ProfileKey).ConfigureAwait(false);
                     item.CompletedAt = DateTime.Now;
@@ -181,7 +196,7 @@ public sealed class InstallationQueueService : IInstallationQueueService
                     else failed++;
                     if (runtimeResult.VerificationBlocked)
                         RecordItemHistory(item, "RuntimePreparationFailed");
-                    onItemUpdated?.Invoke(item);
+                    Publish(item);
                     ReportProgress(progress, i + 1, total, succeeded, failed, skipped, item, isRunning: true);
                     continue;
                 }
@@ -193,7 +208,7 @@ public sealed class InstallationQueueService : IInstallationQueueService
                     item.Status = InstallItemStatus.Running;
                     item.StartedAt = DateTime.Now;
                     item.StatusMessage = "Копирование Portable-папки на рабочий стол...";
-                    onItemUpdated?.Invoke(item);
+                    Publish(item);
                     ReportProgress(progress, i, total, succeeded, failed, skipped, item, isRunning: true);
 
                     string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
@@ -208,6 +223,7 @@ public sealed class InstallationQueueService : IInstallationQueueService
                         item.StatusMessage = $"Копирование Portable: {ByteSizeFormatter.Format(p.CopiedBytes)} / {ByteSizeFormatter.Format(p.TotalBytes)} ({p.CopiedFiles}/{p.TotalFiles})";
                         onItemUpdated?.Invoke(item);
                     });
+                    checkpoint.Check(portableSource!);
                     PortableDeploymentResult deployment = await Task.Run(() =>
                         PortableDeploymentService.Deploy(portableSource!, desktop, item.Entry.Name, copyProgress, preparationToken)).ConfigureAwait(false);
                     if (!deployment.IsSuccess && _stopRequested)
@@ -223,7 +239,7 @@ public sealed class InstallationQueueService : IInstallationQueueService
                         : $"Не удалось скопировать Portable-папку: {deployment.Message}";
                     item.ResolvedExecutablePath = portableSource;
                     if (deployment.IsSuccess) succeeded++; else failed++;
-                    onItemUpdated?.Invoke(item);
+                    Publish(item);
                     RecordItemHistory(item, "PortableCopy");
                     ReportProgress(progress, i + 1, total, succeeded, failed, skipped, item, isRunning: true);
                     continue;
@@ -236,7 +252,7 @@ public sealed class InstallationQueueService : IInstallationQueueService
                     item.StatusMessage = "Найдено несколько подходящих файлов. Выберите нужный вариант вручную.";
                     item.CompletedAt = DateTime.Now;
                     skipped++;
-                    onItemUpdated?.Invoke(item);
+                    Publish(item);
                     RecordItemHistory(item, "AmbiguousExecutable");
                     ReportProgress(progress, i + 1, total, succeeded, failed, skipped, item, isRunning: true);
                     continue;
@@ -251,7 +267,7 @@ public sealed class InstallationQueueService : IInstallationQueueService
                     item.Status = InstallItemStatus.Running;
                     item.StartedAt = DateTime.Now;
                     item.StatusMessage = "Файла нет на флешке — загрузка с официального сайта...";
-                    onItemUpdated?.Invoke(item);
+                    Publish(item);
                     ReportProgress(progress, i + 1, total, succeeded, failed, skipped, item, isRunning: true);
 
                     SourceEntry? src = _sourceLookup?.Invoke(item.Entry.EffectiveSourceId);
@@ -296,7 +312,7 @@ public sealed class InstallationQueueService : IInstallationQueueService
                         item.StatusMessage = resolvedByDownload
                             ? $"Загружено ({dlRes.SourceUsed}) — проверка безопасности перед запуском..."
                             : "Локальный установщик найден.";
-                        onItemUpdated?.Invoke(item);
+                        Publish(item);
                     }
                     else
                     {
@@ -319,7 +335,7 @@ public sealed class InstallationQueueService : IInstallationQueueService
                         item.ExitCode = null;
                         if (item.Status is InstallItemStatus.Failed or InstallItemStatus.BlockedSecurity) failed++; else skipped++;
                         _logger.Warn("InstallQueue", $"«{item.Entry.Name}»: {item.StatusMessage}");
-                        onItemUpdated?.Invoke(item);
+                        Publish(item);
                         string historyMode = item.Status switch
                         {
                             InstallItemStatus.BlockedSecurity => "BlockedSecurity",
@@ -341,7 +357,7 @@ public sealed class InstallationQueueService : IInstallationQueueService
                     item.ExitCode = null;
                     skipped++;
                     _logger.Warn("InstallQueue", $"Пропущено «{item.Entry.Name}»: файл не найден ({item.OverrideExecutableRelativePath ?? item.Entry.EffectiveExecutablePath}).");
-                    onItemUpdated?.Invoke(item);
+                    Publish(item);
                     RecordItemHistory(item, "Skipped");
                     ReportProgress(progress, i + 1, total, succeeded, failed, skipped, item, isRunning: true);
                     continue;
@@ -355,7 +371,7 @@ public sealed class InstallationQueueService : IInstallationQueueService
                     item.StartedAt ??= DateTime.Now;
                     item.ResolvedExecutablePath = exePath;
                     item.StatusMessage = "Проверка SHA-256 и цифровой подписи Authenticode...";
-                    onItemUpdated?.Invoke(item);
+                    Publish(item);
 
                     SourceEntry? itemSource = _sourceLookup?.Invoke(item.Entry.EffectiveSourceId);
                     // A completed download already resolved its digest scope. Do not
@@ -411,7 +427,7 @@ public sealed class InstallationQueueService : IInstallationQueueService
                         item.ExitCode = null;
                         failed++;
                         _logger.Error("InstallQueue", $"ЗАБЛОКИРОВАНО «{item.Entry.Name}» ({exePath}): {assessment.UserReason} | {verification.Summary}");
-                        onItemUpdated?.Invoke(item);
+                        Publish(item);
                         RecordItemHistory(item, "BlockedSecurity");
                         ReportProgress(progress, i + 1, total, succeeded, failed, skipped, item, isRunning: true);
                         continue;
@@ -425,7 +441,7 @@ public sealed class InstallationQueueService : IInstallationQueueService
                             if (_confirmUnsignedAsync is not null)
                             {
                                 item.StatusMessage = "Ожидание подтверждения запуска неподписанного файла...";
-                                onItemUpdated?.Invoke(item);
+                                Publish(item);
                                 approved = await _confirmUnsignedAsync(item, assessment).ConfigureAwait(false);
                             }
 
@@ -444,7 +460,7 @@ public sealed class InstallationQueueService : IInstallationQueueService
                             item.ExitCode = null;
                             skipped++;
                             _logger.Warn("InstallQueue", $"Отклонён запуск неподписанного файла «{item.Entry.Name}» ({exePath}).");
-                            onItemUpdated?.Invoke(item);
+                            Publish(item);
                             RecordItemHistory(item, "UnsignedDeclined");
                             ReportProgress(progress, i + 1, total, succeeded, failed, skipped, item, isRunning: true);
                             continue;
@@ -522,7 +538,7 @@ public sealed class InstallationQueueService : IInstallationQueueService
                     ? $"Выполняется тихая установка ({variantSilentArgs.Trim()})..."
                     : "Выполняется интерактивная установка...";
 
-                onItemUpdated?.Invoke(item);
+                Publish(item);
                 ReportProgress(progress, i, total, succeeded, failed, skipped, item, isRunning: true);
 
                 bool elevate = item.RunAsAdmin || variantRunAsAdmin;
@@ -542,12 +558,15 @@ public sealed class InstallationQueueService : IInstallationQueueService
                     MarkPreparationStopped(item, i);
                     continue;
                 }
+                checkpoint.Check(exePath);
+                if (item.SelectedVersionFile is { } choice && !UsbCatalogDiagnostics.IsCurrentVersionFile(choice))
+                    throw new IOException("Selected installer changed");
                 ProcessRunResult runResult = await _runner.RunAndWaitAsync(request).ConfigureAwait(false);
                 item.CompletedAt = DateTime.Now;
                 item.ExitCode = runResult.ExitCode;
 
                 ClassifyOutcome(item, runResult, ref succeeded, ref failed, ref skipped);
-                onItemUpdated?.Invoke(item);
+                Publish(item);
                 RecordItemHistory(item, modeLabel);
                 ReportProgress(progress, i + 1, total, succeeded, failed, skipped, item, isRunning: true);
             }

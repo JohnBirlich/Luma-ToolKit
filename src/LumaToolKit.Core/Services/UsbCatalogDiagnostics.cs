@@ -40,7 +40,15 @@ public sealed record UsbDuplicateGroup(string Sha256, long Bytes, IReadOnlyList<
 public sealed record UsbDiagnosticReport(string ProgramsRoot, int FileCount, int DirectoryCount, long Bytes,
     IReadOnlyList<UsbMatchRow> Matches, IReadOnlyList<string> EmptyAppFolders, IReadOnlyList<string> EmptyVariantFolders, IReadOnlyList<string> MissingFolders,
     IReadOnlyList<IReadOnlyList<string>> DuplicateAppFolders, IReadOnlyList<UsbDuplicateGroup> DuplicateFiles,
-    IReadOnlyList<string> Warnings, bool ComparedContent);
+    IReadOnlyList<string> Warnings, bool ComparedContent)
+{
+    public IReadOnlyList<UsbUsage> Usage { get; init; } = [];
+    public DateTimeOffset Scanned { get; init; }
+    public long Milliseconds { get; init; }
+    public long? Capacity { get; init; }
+    public long? Free { get; init; }
+    public IReadOnlyList<string> UpdatesOnly { get; init; } = [];
+}
 
 /// <summary>Explicit, read-only inventory. Program identity is the category + app folder, not a file hash.</summary>
 public sealed class UsbCatalogDiagnostics
@@ -57,10 +65,13 @@ public sealed class UsbCatalogDiagnostics
         _availability = availability ?? new AppAvailabilityService(paths);
     }
 
-    public UsbDiagnosticReport Scan(IReadOnlyList<AppEntry> entries, bool compareContent, CancellationToken token = default)
+    public UsbDiagnosticReport Scan(IReadOnlyList<AppEntry> entries, bool compareContent, CancellationToken token = default, IProgress<int>? hashed = null)
     {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var media = new VolumeGuard(_paths.ActiveStorageRoot);
         string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(_paths.ProgramsDirectory));
         if (!Directory.Exists(root) || !IsUnlinkedPath(root)) throw new IOException("Programs отсутствует или является ссылкой.");
+        media.Check(root);
         var files = new Dictionary<string, UsbFileCandidate>(Paths);
         var directories = new HashSet<string>(Paths) { root };
         var warnings = new List<string>();
@@ -129,6 +140,7 @@ public sealed class UsbCatalogDiagnostics
         var discovered = ProgramsFolderCatalog.DiscoverUnregisteredFolders(root, entries.Where(e => !IsDerived(e)),
             _paths.TryResolvePath, p => _paths.ToPortablePath(p).Path);
         var matches = new List<UsbMatchRow>();
+        var updates = new List<string>();
         foreach (AppEntry entry in entries.Where(e => !IsDerived(e)).Concat(discovered))
         {
             token.ThrowIfCancellationRequested();
@@ -147,7 +159,9 @@ public sealed class UsbCatalogDiagnostics
             {
                 try
                 {
-                    var found = _availability.Inspect(entry, includeFileVersion: false).ResolvedPrimaryExecutable;
+                    var snapshot = _availability.Inspect(entry, includeFileVersion: false);
+                    if (snapshot.State == ProgramState.UpdateOnly) updates.Add(entry.Id);
+                    var found = snapshot.ResolvedPrimaryExecutable;
                     if (found is not null && files.ContainsKey(found)) resolved = found;
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -169,6 +183,7 @@ public sealed class UsbCatalogDiagnostics
         var duplicates = new List<UsbDuplicateGroup>();
         if (compareContent)
         {
+            int checkedFiles = 0;
             byte[] buffer = new byte[128 * 1024];
             foreach (var group in files.Values.Where(f => f.Bytes > 0).GroupBy(f => f.Bytes).Where(g => g.Count() > 1))
             {
@@ -179,11 +194,12 @@ public sealed class UsbCatalogDiagnostics
                     try
                     {
                         if (!StillSameFile(file)) throw new IOException("файл изменился после инвентаризации");
-                        using var stream = File.Open(file.FullPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+                        using var stream = File.Open(media.Check(file.FullPath), FileMode.Open, FileAccess.Read, FileShare.Read);
                         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
                         int n;
                         while ((n = stream.Read(buffer)) > 0) { token.ThrowIfCancellationRequested(); hash.AppendData(buffer, 0, n); }
                         if (!StillSameFile(file)) throw new IOException("файл изменился при чтении");
+                        hashed?.Report(++checkedFiles);
                         hashes.Add((file, Convert.ToHexString(hash.GetHashAndReset())));
                     }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -194,8 +210,24 @@ public sealed class UsbCatalogDiagnostics
             }
         }
         token.ThrowIfCancellationRequested();
+        media.Check(root);
+        long? capacity = null, free = null;
+        try
+        {
+            var drive = new DriveInfo(Path.GetPathRoot(root)!);
+            capacity = drive.TotalSize;
+            free = drive.AvailableFreeSpace;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { warnings.Add(ex.Message); }
+        var usage = files.Values.GroupBy(file=>Path.GetRelativePath(root,AppFolder(root,file.FullPath) ?? root),Paths)
+            .Select(g=>new UsbUsage(g.Key.Split(Path.DirectorySeparatorChar)[0],g.Key,g.Count(),g.Sum(f=>f.Bytes)))
+            .OrderByDescending(u=>u.Bytes).ToArray();
         return new(root, files.Count, directories.Count - 1, files.Values.Sum(f => f.Bytes), matches, empty, emptyVariants, missing,
-            duplicateFolders, duplicates.OrderByDescending(g => g.Bytes * (g.Paths.Count - 1)).ToArray(), warnings, compareContent);
+            duplicateFolders, duplicates.OrderByDescending(g => g.Bytes * (g.Paths.Count - 1)).ToArray(), warnings, compareContent)
+        {
+            Usage = usage, Scanned = DateTimeOffset.UtcNow, Milliseconds = watch.ElapsedMilliseconds,
+            Capacity = capacity, Free = free, UpdatesOnly = updates
+        };
     }
 
     // Revalidate the exact file and scope immediately before the user-approved config write.

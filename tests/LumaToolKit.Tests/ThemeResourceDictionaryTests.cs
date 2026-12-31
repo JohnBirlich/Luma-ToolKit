@@ -59,7 +59,7 @@ public sealed class ThemeResourceDictionaryTests
         }
 
         Assert.Equal(40, icons.Keys.Count(key => key.StartsWith("SidebarCategory", StringComparison.Ordinal)));
-        Assert.Equal(16, icons.Keys.Count(key => key.StartsWith("SidebarAction", StringComparison.Ordinal)));
+        Assert.Equal(19, icons.Keys.Count(key => key.StartsWith("SidebarAction", StringComparison.Ordinal)));
         Assert.All(icons.Values, icon =>
         {
             Assert.Contains(icon.Descendants(xaml + "RectangleGeometry"), rectangle =>
@@ -70,7 +70,7 @@ public sealed class ThemeResourceDictionaryTests
         var main = XDocument.Load(Path.Combine(RepoRoot, "src", "LumaToolKit", "Views", "MainWindow.xaml"));
         var images = main.Descendants(xaml + "Image").Where(e =>
             ((string?)e.Attribute("Source"))?.StartsWith("{StaticResource SidebarAction", StringComparison.Ordinal) == true).ToArray();
-        Assert.Equal(17, images.Length); // settings appears in both desktop and macOS sidebar.
+        Assert.Equal(20, images.Length); // settings appears in both desktop and macOS sidebar.
         foreach (var image in images)
         {
             string key = ((string)image.Attribute("Source")!)["{StaticResource ".Length..^1];

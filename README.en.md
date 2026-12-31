@@ -16,7 +16,21 @@ Luma-ToolKit is a portable Windows 10/11 x64 launcher and installation manager b
 
 **Since 3.7.0:** adaptive live system dashboard, optional hardware sensors, expanded Tweaker, more precise installer matching and version selection, responsive grids and bilingual interface. [Release notes](docs/RELEASE_NOTES_v3.7.0.md).
 
-**Current release 3.7.1:** consistent Luma branding, verified executable icon resources and refreshed bilingual documentation. [Release notes](docs/RELEASE_NOTES_v3.7.1.md).
+## Version 4.0.0
+
+- Updates. Startup checks are optional. Review the version, SHA-256 and signature. A hash checks integrity only. Confirm to close LTK, then reopen it manually. Use the restore button to roll back. If LTK cannot start, close it and compare Data/Backups/ltk-previous.exe with Old in Data/Cache/ltk-swap.json and a trusted checksum for the previous release. Keep a separate copy of the current executable. Restore only Luma-ToolKit.exe and retain JSON files and Data.
+- Installed apps. Search by name or publisher. Review uncertain matches and edit links to catalog entries. Adding an installer to the queue does not run it.
+- Queue. Reconnect the original drive and restore the queue manually. Review the installer version and check interrupted installations before starting. Optional partial downloads require SHA-256, byte ranges and a strong ETag.
+- Overview. Select an adapter and history period. A dash means no reading. With PawnIO installed, the separate sensor reader requests UAC once per session. Standard counters remain available if declined.
+- Tweaker profiles. Choose settings, save a profile or export JSON. Opening and importing profiles do not query Windows settings. Choose Apply selected and confirm the listed changes. Restoration requires a local snapshot.
+- USB maintenance. Start SHA-256 comparison manually in USB diagnostics. The cleanup preview retains all files. Review paths and names before sharing HTML, CSV or JSON reports.
+
+If a swap leaves the EXE missing, obtain a trusted SHA-256 for the original EXE. Verify Data/Cache/ltk-apply.exe against that digest before running it. Run the following in PowerShell from PortableLauncher, replacing HASH with the verified value. Recovery only restores an absent executable. If the hash or volume changed, restore a known-good copy manually.
+
+    Start-Process .\Data\Cache\ltk-apply.exe -ArgumentList '--ltk-recover','HASH' -Wait -PassThru
+
+[4.0.0](docs/RELEASE_NOTES_v4.0.0.md)
+
 
 - Catalog with categories, search, filters, profiles and automatic discovery of existing program folders.
 - Source management, confirmed downloads, sequential installation queue and operation history.

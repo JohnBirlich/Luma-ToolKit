@@ -165,6 +165,7 @@ public sealed class MissingAppsDownloadService : IMissingAppsDownloadService
 
         // 2. Try each verified HTTPS candidate sequentially; on connection/HTTP/HTML/security failure, move to next candidate
         string targetFolder = ResolveTargetFolder(app, source);
+        var targetMedia = new VolumeGuard(_paths.ActiveStorageRoot);
         string expectedExeName = Path.GetFileName(app.EffectiveExecutablePath);
 
         foreach (OnlineDownloadCandidate cand in candidates)
@@ -189,15 +190,19 @@ public sealed class MissingAppsDownloadService : IMissingAppsDownloadService
             try
             {
                 bool isZip = targetFileName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase);
-                using var staging = new ZipInstallStaging(targetFolder, targetFileName);
+                using var staging = new ZipInstallStaging(targetMedia.Check(targetFolder), targetFileName);
                 using var dlCts = new CancellationTokenSource(TimeSpan.FromMinutes(10));
                 using var linkedDl = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, dlCts.Token);
 
-                DownloadResult dl = await _downloader.DownloadFileAsync(
-                    cand.DownloadUrl,
-                    staging.DownloadPath,
-                    fileProgress,
-                    linkedDl.Token).ConfigureAwait(false);
+                string? expectedSha = !string.IsNullOrWhiteSpace(cand.Sha256)
+                    ? cand.Sha256
+                    : (!string.IsNullOrWhiteSpace(source.Sha256) ? source.Sha256 : app.Sha256);
+                string? normalizedExpectedSha = string.IsNullOrWhiteSpace(expectedSha) ? null : expectedSha.Trim();
+
+                DownloadResult dl = _downloader is DownloadService service && normalizedExpectedSha is { Length:64 } hash &&
+                    hash.All(Uri.IsHexDigit) && File.Exists(Path.Combine(_paths.DataDirectory,"resume.flag"))
+                    ? await service.DownloadPinnedAsync(cand.DownloadUrl,staging.DownloadPath,hash,fileProgress,linkedDl.Token).ConfigureAwait(false)
+                    : await _downloader.DownloadFileAsync(cand.DownloadUrl,staging.DownloadPath,fileProgress,linkedDl.Token).ConfigureAwait(false);
 
                 if (!dl.Success || string.IsNullOrEmpty(dl.SavedFilePath))
                 {
@@ -213,11 +218,6 @@ public sealed class MissingAppsDownloadService : IMissingAppsDownloadService
                     _logger.Warn("BatchDownload", $"«{app.Name}» ({cand.OriginLabel}, {cand.Host}) не удалось скачать: {err}");
                     continue;
                 }
-
-                string? expectedSha = !string.IsNullOrWhiteSpace(cand.Sha256)
-                    ? cand.Sha256
-                    : (!string.IsNullOrWhiteSpace(source.Sha256) ? source.Sha256 : app.Sha256);
-                string? normalizedExpectedSha = string.IsNullOrWhiteSpace(expectedSha) ? null : expectedSha.Trim();
 
                 string resolvedExe = dl.SavedFilePath;
                 int extractedCount = 0;
@@ -324,6 +324,7 @@ public sealed class MissingAppsDownloadService : IMissingAppsDownloadService
                     }
                 }
 
+                targetMedia.Check(targetFolder);
                 await Task.Run(() => staging.Commit(options.OverwriteExisting, cancellationToken,
                     includePayload: includePayload), cancellationToken).ConfigureAwait(false);
                 string savedPath = staging.CommittedArchivePath;
