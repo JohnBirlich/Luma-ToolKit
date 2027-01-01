@@ -103,5 +103,45 @@
     "inputs": "iso",
     "outputs": "zip",
     "modules": "disk"
+  },
+  {
+    "inputs": "doc",
+    "outputs": "txt docx html pdf",
+    "modules": "legacy office pdf"
+  },
+  {
+    "inputs": "xls",
+    "outputs": "xlsx csv tsv json",
+    "modules": "legacy office"
+  },
+  {
+    "inputs": "xlsx csv tsv json",
+    "outputs": "xls",
+    "modules": "legacy office"
+  },
+  {
+    "inputs": "rar",
+    "outputs": "zip",
+    "modules": ""
+  },
+  {
+    "inputs": "mobi",
+    "outputs": "txt epub fb2 html docx pdf",
+    "modules": "office pdf"
+  },
+  {
+    "inputs": "fbx",
+    "outputs": "obj stl glb ply off",
+    "modules": "model fbx"
+  },
+  {
+    "inputs": "img raw",
+    "outputs": "qcow2 vmdk vhdx",
+    "modules": "virtual"
+  },
+  {
+    "inputs": "vmdk vhdx qcow2",
+    "outputs": "raw img",
+    "modules": "virtual"
   }
 ]

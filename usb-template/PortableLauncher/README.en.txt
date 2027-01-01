@@ -1,6 +1,8 @@
-Luma-ToolKit v4.6.0 — Portable Launcher & Install Manager
+Luma-ToolKit v5.0.0 — Portable Launcher & Install Manager
 ========================================================
 Windows 10/11 x64 | .NET 10 self-contained | Ventoy-compatible USB layout
+
+Tools → Converter. Full downloads required modules on demand. Offline includes the converter engines. Keep Modules beside the launcher. See CONVERTER.md.
 
 GETTING STARTED
 Extract the portable ZIP to your chosen storage root. Run
@@ -79,5 +81,3 @@ If a swap leaves the EXE missing, obtain a trusted SHA-256 for the original EXE.
 ### PawnIO on a new computer
 
 When the driver is missing, Dashboard shows Install PawnIO. Click and confirm: LTK uses the official signed 2.2.0 installer beside the EXE (including offline), downloads it from GitHub if absent, or lets you select the file yourself. Size, SHA-256 and Authenticode signature are checked before running setup. Keep the official signed edition and approve UAC if intended. LTK itself stays unelevated. The driver installs into Windows on that PC, not on the USB drive; standard Windows counters remain available if declined. Restart Windows manually if requested. Official site: https://pawnio.eu/
-
-Full does not bundle PawnIO. Use the optional download if needed.

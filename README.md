@@ -4,9 +4,9 @@
   <img src="src/LumaToolKit/Assets/luma-256.png" alt="Luma-ToolKit logo" width="128" height="128">
 </p>
 
-### 4.6.0 Full
+### 5.0.0 · Luma Converter
 
-[Release notes](docs/RELEASE_NOTES_v4.6.0.md)
+Инструменты → Конвертер. В Full нужные модули загружаются по запросу. В Offline они уже включены. Сохраните Modules рядом с EXE. Подробности в CONVERTER.md. [Luma Converter](docs/CONVERTER.md)
 
 ## Portable Launcher & Install Manager
 

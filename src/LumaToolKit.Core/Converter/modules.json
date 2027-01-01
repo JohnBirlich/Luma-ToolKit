@@ -36,7 +36,8 @@
   {
     "file": "defusedxml-0.7.1-py2.py3-none-any.whl",
     "groups": [
-      "office"
+      "office",
+      "virtual"
     ],
     "url": "https://files.pythonhosted.org/packages/07/6c/aa3f2f849e01cb6a001cd8554a88d4c77c5c1a31c95bdf1cf9301e6d9ef4/defusedxml-0.7.1-py2.py3-none-any.whl",
     "size": 25604,
@@ -408,5 +409,82 @@
     "size": 3861738,
     "sha256": "e16e5e036cce1d9ec2b00063cf8b54472625b9e14d893a169e2b0dedeb4df225",
     "source": "https://github.com/tesseract-ocr/tessdata_fast"
+  },
+  {
+    "file": "assimp_py-1.2.0-cp313-cp313-win_amd64.whl",
+    "groups": [
+      "fbx"
+    ],
+    "url": "https://files.pythonhosted.org/packages/26/c8/b21babbf33af07f777b8914e86b221d0e88505b8d335b557f36c4196ad38/assimp_py-1.2.0-cp313-cp313-win_amd64.whl",
+    "size": 2230398,
+    "sha256": "d043e1b4ef1d2ed5ffab8fb34e66119063eff6abe4289efd408ec5462ba0be78",
+    "license": "MIT wrapper, Assimp BSD-3-Clause",
+    "source": "https://files.pythonhosted.org/packages/c4/c2/1a18f8784c196fa60efbf36893086a2125967d0a2439d95d6bf5e6289796/assimp_py-1.2.0.tar.gz"
+  },
+  {
+    "file": "dissect_cstruct-4.7-py3-none-any.whl",
+    "groups": [
+      "virtual"
+    ],
+    "url": "https://files.pythonhosted.org/packages/37/1c/dc626b1b0e477546c8e80d8cb028442ef4602af276c405f7a5ccc85b0b5a/dissect_cstruct-4.7-py3-none-any.whl",
+    "size": 54225,
+    "sha256": "0427621ce67baa3106df2dc63a320d0a7f5c2da88ba3faf2ef5886a1a6b458fd",
+    "license": "Apache-2.0",
+    "source": "https://files.pythonhosted.org/packages/57/fe/17aa5abfc62017918e11c8f40d1f936cd9d84a4b72b0a5e99c1c75b26c64/dissect_cstruct-4.7.tar.gz"
+  },
+  {
+    "file": "dissect_hypervisor-3.21-py3-none-any.whl",
+    "groups": [
+      "virtual"
+    ],
+    "url": "https://files.pythonhosted.org/packages/01/f2/4632ea424eda34e1a67d70718e3bc8dcbe45c0af16e8dd8e4724c2d41812/dissect_hypervisor-3.21-py3-none-any.whl",
+    "size": 72303,
+    "sha256": "fd845a3e7bc20efca575d4cfbb49a21ca53e8d89efb8afeec180de8a6b62fd2f",
+    "license": "AGPL-3.0-or-later",
+    "source": "https://files.pythonhosted.org/packages/0d/9a/c29c8b6e5a7df6664bda6c8b9f42d8b84b2aaa8a598dd12b73aadf6e8091/dissect_hypervisor-3.21.tar.gz"
+  },
+  {
+    "file": "dissect_util-3.24-cp310-abi3-win_amd64.whl",
+    "groups": [
+      "virtual"
+    ],
+    "url": "https://files.pythonhosted.org/packages/66/a8/81f69a3e0ec60b7f229d395e4068df355fb770f5e952d83162836a5f9aea/dissect_util-3.24-cp310-abi3-win_amd64.whl",
+    "size": 160500,
+    "sha256": "5bc368d495afeb867b8bf5711f752bd023ae22334b474b375f5ac9a326fea89c",
+    "license": "Apache-2.0",
+    "source": "https://files.pythonhosted.org/packages/fb/bc/40b3c60455517a26cb31d4c3a25ea78f0c50e05e9ea25e47d9981dbafa4f/dissect_util-3.24.tar.gz"
+  },
+  {
+    "file": "olefile-0.47-py2.py3-none-any.whl",
+    "groups": [
+      "legacy"
+    ],
+    "url": "https://files.pythonhosted.org/packages/17/d3/b64c356a907242d719fc668b71befd73324e47ab46c8ebbbede252c154b2/olefile-0.47-py2.py3-none-any.whl",
+    "size": 114565,
+    "sha256": "543c7da2a7adadf21214938bb79c83ea12b473a4b6ee4ad4bf854e7715e13d1f",
+    "license": "BSD",
+    "source": "https://files.pythonhosted.org/packages/69/1b/077b508e3e500e1629d366249c3ccb32f95e50258b231705c09e3c7a4366/olefile-0.47.zip"
+  },
+  {
+    "file": "xlrd-2.0.2-py2.py3-none-any.whl",
+    "groups": [
+      "legacy"
+    ],
+    "url": "https://files.pythonhosted.org/packages/1a/62/c8d562e7766786ba6587d09c5a8ba9f718ed3fa8af7f4553e8f91c36f302/xlrd-2.0.2-py2.py3-none-any.whl",
+    "size": 96555,
+    "sha256": "ea762c3d29f4cca48d82df517b6d89fbce4db3107f9d78713e48cd321d5c9aa9",
+    "license": "BSD",
+    "source": "https://files.pythonhosted.org/packages/07/5a/377161c2d3538d1990d7af382c79f3b2372e880b65de21b01b1a2b78691e/xlrd-2.0.2.tar.gz"
+  },
+  {
+    "file": "xlwt-1.3.0-py2.py3-none-any.whl",
+    "groups": [
+      "legacy"
+    ],
+    "url": "https://files.pythonhosted.org/packages/44/48/def306413b25c3d01753603b1a222a011b8621aed27cd7f89cbc27e6b0f4/xlwt-1.3.0-py2.py3-none-any.whl",
+    "size": 99981,
+    "sha256": "a082260524678ba48a297d922cc385f58278b8aa68741596a87de01a9c628b2e",
+    "license": "BSD variant, see upstream source distribution",
+    "source": "https://files.pythonhosted.org/packages/06/97/56a6f56ce44578a69343449aa5a0d98eefe04085d69da539f3034e2cd5c1/xlwt-1.3.0.tar.gz"
   }
 ]

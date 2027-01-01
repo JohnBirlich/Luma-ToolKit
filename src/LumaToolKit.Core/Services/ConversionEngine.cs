@@ -11,7 +11,7 @@ public sealed record ConversionRoute(string Inputs, string Outputs, string Modul
     public bool Matches(string input) => Inputs.Split(' ').Contains(input);
 }
 public sealed record ConversionOptions(int Quality = 85, int Width = 0, int Fps = 0, int Threads = 2,
-    bool Hardware = false, bool Strip = true, string Language = "auto", string Mode = "standard");
+    bool Hardware = false, bool Strip = true, string Language = "auto", string Mode = "standard", string Prefix = "");
 
 public sealed class ConversionEngine : IDisposable
 {
@@ -33,6 +33,20 @@ public sealed class ConversionEngine : IDisposable
             ?? throw new NotSupportedException($"{Extension(path)} → {format}");
         return route.Modules.Split(' ', StringSplitOptions.RemoveEmptyEntries).Append("base").Distinct().ToArray();
     }
+    public static string[] Plan(string path, string format, string mode)
+    {
+        string ext = Extension(path);
+        return (mode, format) switch
+        {
+            ("standard", _) => Modules(path,format),
+            ("split","zip") when ext=="pdf" => ["base","pdf"],
+            ("frames","zip") when Modules(path,"mp4").Contains("media") => ["base","media"],
+            ("merge","pdf") when Modules(path,"pdf").Contains("pdf") => Modules(path,"pdf"),
+            ("pack","zip") when ext is not ("tar" or "tgz" or "zip") && Targets(path).Length>0 => ["base","archive"],
+            _ => throw new NotSupportedException($"{ext} → {mode}")
+        };
+    }
+
     public static ConverterFile[] Required(IEnumerable<string> modules) =>
         Files.Where(f => f.Groups.Intersect(modules).Any()).ToArray();
 
@@ -115,23 +129,42 @@ public sealed class ConversionEngine : IDisposable
             }
             _ready.Add(f.File);
         }
+        if (File.Exists(Path.Combine(_session,"worker.py"))) return;
         using var worker = Asset("worker.py");
-        using var target = File.Create(Path.Combine(_session,"worker.py"));
-        await worker.CopyToAsync(target,token);
+        var script = Path.Combine(_session,"worker.py");
+        using (var target = File.Create(script+".part"))
+            await worker.CopyToAsync(target,token);
+        File.Move(script+".part",script);
     }
 
     public async Task<string> RunAsync(string[] inputs, string folder, string format, ConversionOptions options,
         CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
         if (inputs.Length == 0 || !Directory.Exists(folder)) throw new DirectoryNotFoundException(folder);
         foreach (var item in inputs)
         {
             if (!File.Exists(item)) throw new FileNotFoundException(item);
-            if (Required(Modules(item,format)).Any(f => !_ready.Contains(f.File))) throw new InvalidOperationException("Modules");
+            if (Required(Plan(item,format,options.Mode)).Any(f => !_ready.Contains(f.File))) throw new InvalidOperationException("Modules");
         }
+        if (options.Mode == "merge" && inputs.Any(x=>Extension(x)!="pdf" && !Modules(x,"pdf").Contains("image")))
+            throw new NotSupportedException("PDF / images");
         var guard = new VolumeGuard(folder);
         string stage = guard.Child(".ltk-" + Guid.NewGuid().ToString("N") + "." + format);
-        string stem = Path.GetFileNameWithoutExtension(inputs[0]);
+        if (options.Prefix.IndexOfAny(Path.GetInvalidFileNameChars())>=0 || options.Prefix.Length>40)
+            throw new InvalidDataException("Invalid filename prefix");
+        string stem = options.Prefix + Path.GetFileNameWithoutExtension(inputs[0]);
+        if (options.Mode!="standard") stem += "-" + options.Mode;
+        string? vmdkName = null;
+        if (format=="vmdk")
+        {
+            for(int i=0;i<10000;i++)
+            {
+                string name=stem+(i==0?"":$" ({i})")+".vmdk";
+                if (!File.Exists(guard.Child(name)) && !Directory.Exists(guard.Child(name))) { vmdkName=name;break; }
+            }
+            if(vmdkName==null) throw new IOException(stem);
+        }
         try
         {
             var start = new ProcessStartInfo(Path.Combine(_session,"python.exe"))
@@ -148,19 +181,29 @@ public sealed class ConversionEngine : IDisposable
             var log = process.StandardOutput.ReadToEndAsync();
             try
             {
-                await process.StandardInput.WriteLineAsync(JsonSerializer.Serialize(new {inputs = inputs.Select(Path.GetFullPath), output=stage, options},JsonSerializerOptions.Web));
+                await process.StandardInput.WriteLineAsync(JsonSerializer.Serialize(new {inputs = inputs.Select(Path.GetFullPath), output=stage, finalName=vmdkName, options},JsonSerializerOptions.Web));
                 process.StandardInput.Close();
                 await process.WaitForExitAsync(token);
             }
             finally
             {
-                if (!process.HasExited) { process.Kill(true); await process.WaitForExitAsync(); }
+                if (!process.HasExited)
+                {
+                    try { process.Kill(true); } catch (InvalidOperationException) { }
+                    await process.WaitForExitAsync();
+                }
             }
             string message = (await err).Trim();
             await log;
             token.ThrowIfCancellationRequested();
             if (process.ExitCode != 0 || !File.Exists(stage) || new FileInfo(stage).Length == 0)
                 throw new InvalidDataException(message.Length > 0 ? message[Math.Max(0,message.Length-450)..] : $"Converter · {process.ExitCode}");
+            if (vmdkName!=null)
+            {
+                var final=guard.Child(vmdkName);
+                File.Move(guard.Check(stage),final,false);
+                return final;
+            }
             for (int i=0;i<10000;i++)
             {
                 string dest = guard.Child(stem + (i == 0 ? "" : $" ({i})") + "." + format);

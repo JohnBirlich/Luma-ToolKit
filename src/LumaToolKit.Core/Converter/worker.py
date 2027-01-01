@@ -142,7 +142,14 @@ def structured():
             return dict(tag=e.tag,attributes=e.attrib,text=e.text,tail=e.tail,children=[tree(x) for x in e])
         value=tree(parse(src).getroot())
     else:
-        if kind=='xlsx':
+        if kind=='xls':
+            import xlrd
+            book=xlrd.open_workbook(str(src),on_demand=True)
+            try:
+                sheet=book.sheet_by_index(0)
+                rows=[sheet.row_values(i) for i in range(sheet.nrows)]
+            finally:book.release_resources()
+        elif kind=='xlsx':
             import openpyxl
             book=openpyxl.load_workbook(src,read_only=True,data_only=True,keep_links=False)
             try:rows=[list(r) for r in book.active.values]
@@ -176,7 +183,13 @@ def structured():
             if not isinstance(value,list) or not value or not all(isinstance(r,dict) for r in value):raise ValueError('JSON array of objects required')
             keys=list(dict.fromkeys(k for row in value for k in row))
             rows=[keys]+[[r.get(k,'') for k in keys] for r in value]
-        if fmt=='xlsx':
+        if fmt=='xls':
+            import xlwt
+            book=xlwt.Workbook();sheet=book.add_sheet('Sheet1')
+            for i,row in enumerate(rows):
+                for j,v in enumerate(row):sheet.write(i,j,v)
+            book.save(str(dst))
+        elif fmt=='xlsx':
             from openpyxl import Workbook
             from openpyxl.cell import WriteOnlyCell
             book=Workbook(write_only=True);sheet=book.create_sheet()
@@ -252,11 +265,15 @@ def speech():
         with tarfile.open('tiny.tar.bz2') as z:
             for m in z:
                 if m.isfile() and Path(m.name).name in names:
-                    Path(Path(m.name).name).write_bytes(z.extractfile(m).read())
+                    target=Path(Path(m.name).name)
+                    temporary=target.with_suffix('.partial')
+                    temporary.write_bytes(z.extractfile(m).read())
+                    temporary.replace(target)
     lang=opt['language']
     engine=sherpa_onnx.OfflineRecognizer.from_whisper(encoder=names[0],decoder=names[1],tokens=names[2],
         language='' if lang=='auto' else lang,num_threads=threads)
     wav=Path.cwd()/'speech.wav'
+    wav.unlink(missing_ok=True)
     try:
         ffmpeg(['-vn','-ar','16000','-ac','1','-c:a','pcm_s16le'],wav)
         with wave.open(str(wav),'rb') as f, dst.open('w',encoding='utf8') as out:
@@ -396,8 +413,254 @@ def iso():
                         with z.open(path,'w') as stream:cd.get_file_from_iso_fp(stream,**params)
         finally:cd.close()
 
+def pdf_split():
+    import pymupdf as pdf,zipfile
+    with pdf.open(src) as doc,zipfile.ZipFile(dst,'x',zipfile.ZIP_DEFLATED) as z:
+        if len(doc)>2000:raise ValueError('2000 page limit')
+        for i in range(len(doc)):
+            with pdf.open() as part:
+                part.insert_pdf(doc,from_page=i,to_page=i)
+                z.writestr(f'page-{i+1:04}.pdf',part.tobytes(garbage=4,deflate=True))
+
+def frames():
+    import zipfile
+    with tempfile.TemporaryDirectory(dir=Path.cwd()) as temp,zipfile.ZipFile(dst,'x',zipfile.ZIP_STORED) as z:
+        pattern=Path(temp)/'frame-%04d.jpg'
+        ffmpeg(['-an','-vf',f'fps={fps or 1},scale={min(width or 1280,1920)}:-2','-frames:v','500','-q:v','4'],pattern)
+        files=sorted(Path(temp).glob('*.jpg'))
+        if not files:raise ValueError('No frames')
+        for path in files:z.write(path,path.name)
+
+def legacy_doc():
+    import olefile,struct,re
+    with olefile.OleFileIO(str(src)) as doc:
+        word=doc.openstream('WordDocument').read()
+        if word[:2]!=b'\xec\xa5' or struct.unpack_from('<H',word,2)[0]<193:
+            raise ValueError('Word 97–2003 required')
+        flags=struct.unpack_from('<H',word,10)[0]
+        if flags & 0x8100:raise ValueError('Protected document')
+        table=doc.openstream('1Table' if flags&512 else '0Table').read()
+        off,size=struct.unpack_from('<II',word,418)
+        limit=struct.unpack_from('<I',word,76)[0]
+        if limit>16000000:raise ValueError('DOC length')
+        clx=table[off:off+size]
+        pos=0
+        while clx[pos]==1:pos+=3+struct.unpack_from('<H',clx,pos+1)[0]
+        if clx[pos]!=2:raise ValueError('DOC piece table')
+        count=(struct.unpack_from('<I',clx,pos+1)[0]-4)//12
+        if not 0<count<1000000:raise ValueError('DOC piece count')
+        base=pos+5
+        chunks=[]
+        codec='cp1251' if struct.unpack_from('<H',word,6)[0]&1023==25 else 'cp1252'
+        expected=0
+        for i in range(count):
+            start,end=struct.unpack_from('<II',clx,base+4*i)
+            if start>=limit:break
+            if end<start or start!=expected:raise ValueError('DOC character offsets')
+            expected=end
+            fc=struct.unpack_from('<I',clx,base+4*(count+1)+8*i+2)[0]
+            compressed=bool(fc&0x40000000)
+            offset=(fc&0x3fffffff)//(2 if compressed else 1)
+            length=(min(limit,end)-start)*(1 if compressed else 2)
+            if offset+length>len(word):raise ValueError('Truncated DOC')
+            chunks.append(word[offset:offset+length].decode(codec if compressed else 'utf-16le',errors='replace'))
+        text=re.sub('[\x00-\x08\x0b\x0c\x0e-\x1f]','', ''.join(chunks).replace('\x07','\t').replace('\r','\n'))
+        if not text.strip():raise ValueError('Empty DOC')
+        return save_text(text)
+
+def mobi_read():
+    import struct
+    from bs4 import BeautifulSoup
+    if src.stat().st_size>128*1024**2:raise ValueError('MOBI limit')
+    b=src.read_bytes()
+    if b[60:68]!=b'BOOKMOBI':raise ValueError('MOBI header')
+    count=struct.unpack_from('>H',b,76)[0]
+    offsets=[struct.unpack_from('>I',b,78+8*i)[0] for i in range(count)]+[len(b)]
+    if not all(lo<hi for lo,hi in zip(offsets,offsets[1:])):raise ValueError('MOBI offsets')
+    head=b[offsets[0]:offsets[1]]
+    comp,size,num,lock=struct.unpack_from('>H2xIH2xH',head,0)
+    if lock:raise ValueError('Protected book')
+    if not 0<num<count or comp not in (1,2) or not 0<size<=64*1024**2:raise ValueError('PalmDOC with plain text or LZ77 required')
+    if head[16:20]!=b'MOBI':raise ValueError('MOBI header')
+    encoding=struct.unpack_from('>I',head,28)[0]
+    flags=struct.unpack_from('>H',head,242)[0] if struct.unpack_from('>I',head,20)[0]>=228 else 0
+    data=bytearray()
+    for i in range(1,num+1):
+        block=b[offsets[i]:offsets[i+1]]
+        for x in range(1,16):
+            if flags&(1<<x):
+                n=0
+                for c in block[-4:]:n=(0 if c&128 else n)*128+(c&127)
+                if not n or n>len(block):raise ValueError('MOBI trailer')
+                block=block[:-n]
+        if flags&1:block=block[:-(1+(block[-1]&3))]
+        if comp==1:data.extend(block)
+        else:
+            out=bytearray()
+            it=iter(block)
+            for x in it:
+                if x==0 or 9<=x<=127:out.append(x)
+                elif x<9:out.extend(next(it) for _ in range(x))
+                elif x>=192:out.extend((32,x^128))
+                else:
+                    pair=(x<<8)|next(it);distance=(pair>>3)&2047
+                    if not distance or distance>len(out):raise ValueError('MOBI back reference')
+                    for _ in range((pair&7)+3):out.append(out[-distance])
+                if len(out)>65536:raise ValueError('MOBI record')
+            data.extend(out)
+        if len(data)>size+65536:raise ValueError('MOBI length')
+    if len(data)<size:raise ValueError('Truncated MOBI')
+    text=BeautifulSoup(data[:size].decode({65001:'utf8',1252:'cp1252'}[encoding]),'html.parser').get_text('\n',strip=True)
+    return save_text(text)
+
+def rar_to_zip():
+    import zipfile,tarfile
+    from pathlib import PureWindowsPath
+    tar=Path(os.environ['SystemRoot'])/'System32/tar.exe'
+    with subprocess.Popen([str(tar),'-cf','-','@'+str(src)],stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,creationflags=subprocess.CREATE_NO_WINDOW) as proc:
+        try:
+            used=set();total=0
+            with tarfile.open(fileobj=proc.stdout,mode='r|') as archive, zipfile.ZipFile(dst,'x',zipfile.ZIP_DEFLATED) as z:
+                for m in archive:
+                    p=PureWindowsPath(m.name)
+                    if m.isdir():continue
+                    if not m.isfile() or p.anchor or ':' in m.name or '..' in p.parts or p in used:
+                        raise ValueError('Only regular relative files without links are supported')
+                    used.add(p);total+=m.size
+                    if total>1024**3 or len(used)>10000:raise ValueError('RAR limit')
+                    with archive.extractfile(m) as r,z.open(p.as_posix(),'w') as w:shutil.copyfileobj(r,w)
+            while proc.stdout.read(65536):pass
+            if proc.wait()!=0 or not used:raise ValueError('Windows tar could not decode RAR')
+        finally:
+            if proc.poll() is None:proc.kill()
+
+def fbx():
+    import assimp_py as a,numpy as np,trimesh
+    if src.stat().st_size>256*1024**2:raise ValueError('FBX limit')
+    scene=a.import_file(str(src),a.Process_Triangulate|a.Process_PreTransformVertices|a.Process_SortByPType)
+    parts=[trimesh.Trimesh(np.asarray(m.vertices).reshape(-1,3),np.asarray(m.indices).reshape(-1,3),process=False)
+           for m in scene.meshes if m.num_indices and m.num_indices==m.num_faces*3]
+    if not parts:raise ValueError('No triangles')
+    trimesh.util.concatenate(parts).export(str(dst),file_type=fmt)
+
+def virtual_image():
+    import struct,uuid
+    from dissect.hypervisor.disk import vmdk,vhdx,qcow2
+    from dissect.hypervisor.disk import c_vhdx as ids
+    MiB=1<<20
+    cap=128*1024*MiB
+    def padded(x,n):return (x+n-1)//n*n
+    with src.open('rb') as raw,dst.open('xb') as out:
+        if kind in ('qcow2','vhdx','vmdk'):
+            # No filename or path available for secondary extents or parent disks.
+            class Reader:
+                read,seek,tell=raw.read,raw.seek,raw.tell
+            stream=Reader()
+            if kind=='vmdk':
+                if raw.read(4)!=b'KDMV':raise ValueError('Single sparse VMDK only')
+                raw.seek(0)
+                data=vmdk.VMDK(stream)
+            elif kind=='vhdx':
+                data=vhdx.VHDX(stream)
+                if any(data.header.log_guid):raise ValueError('VHDX requires log replay')
+            else:
+                q=qcow2.QCow2(stream)
+                if q.header.crypt_method or q.header.backing_file_offset or q.needs_data_file:raise ValueError('Standalone unencrypted QCOW2 required')
+                data=q.open()
+            if not 0<data.size<=cap:raise ValueError('Disk size limit 128 GiB')
+            if shutil.disk_usage(dst.parent).free<data.size+MiB:raise ValueError('Disk space')
+            left=data.size
+            while left:
+                chunk=data.read(min(MiB,left))
+                if not chunk:raise ValueError('Truncated disk')
+                out.write(chunk);left-=len(chunk)
+            return
+        size=src.stat().st_size
+        if not 0<size<=cap or size%512:raise ValueError('512-byte sectors, maximum 128 GiB')
+        if shutil.disk_usage(dst.parent).free<size+128*MiB:raise ValueError('Disk space')
+        def write(pos,data):
+            out.seek(pos);out.write(data)
+        if fmt=='qcow2':
+            cluster=65536
+            n=padded(size,cluster)//cluster
+            tables=(n+8191)//8192
+            refs=(n+tables+3+32767)//32768
+            while refs*32768<n+tables+3+refs:refs+=1
+            base=3+refs+tables
+            write(0,struct.pack('>IIQIIQIIQQIIQ',0x514649fb,2,0,0,16,size,0,tables,cluster,2*cluster,1,0,0))
+            def mapping(index,num):
+                return b''.join(struct.pack('>Q',1<<63|(index+i)*cluster) for i in range(num))
+            write(cluster,mapping(3+refs,tables))
+            write(cluster*2,b''.join(struct.pack('>Q',(3+i)*cluster) for i in range(refs)))
+            write(cluster*3,b'\x00\x01'*(n+base))
+            write(cluster*(3+refs),mapping(base,n))
+            offset=base*cluster
+            length=cluster*n
+        elif fmt=='vmdk':
+            grain=128
+            sectors=size//512
+            n=(sectors+grain-1)//grain
+            tables=(n+511)//512
+            gd=21
+            gt=gd+padded(tables*4,512)//512
+            first=padded(gt+tables*4,grain)
+            header=struct.pack('<4sIIQQQQIQQQ5BH',b'KDMV',1,1,sectors,grain,1,20,512,0,gd,first,0,10,32,13,10,0)
+            write(0,header)
+            label=request.get('finalName',dst.name)
+            desc=f'# Disk DescriptorFile\nversion=1\nencoding="UTF-8"\nCID=1234abcd\nparentCID=ffffffff\ncreateType="monolithicSparse"\n\nRW {sectors} SPARSE "{label}"\n\nddb.adapterType = "lsilogic"\nddb.geometry.cylinders = "{max(1,sectors//16065)}"\nddb.geometry.heads = "255"\nddb.geometry.sectors = "63"\n'
+            write(512,desc.encode())
+            write(gd*512,b''.join(struct.pack('<I',gt+4*i) for i in range(tables)))
+            write(gt*512,b''.join(struct.pack('<I',first+grain*i) for i in range(n)))
+            offset=first*512;length=grain*n*512
+        else:
+            def crc(b):
+                c=0xffffffff
+                for x in b:
+                    c^=x
+                    for _ in range(8):c=(c>>1)^(0x82f63b78 if c&1 else 0)
+                return c^0xffffffff
+            def signed(buf):
+                struct.pack_into('<I',buf,4,crc(buf))
+                return buf
+            block=2*MiB
+            blocks=padded(size,block)//block
+            write(0,b'vhdxfile'+'LTK'.encode('utf-16le'))
+            fileid=uuid.uuid4().bytes_le;dataid=uuid.uuid4().bytes_le
+            for seq in [1,2]:
+                h=bytearray(4096)
+                struct.pack_into('<4sIQ16s16s16sHHIQ',h,0,b'head',0,seq,fileid,dataid,bytes(16),0,1,MiB,MiB)
+                write(seq*65536,signed(h))
+            r=bytearray(65536)
+            struct.pack_into('<4sIII',r,0,b'regi',0,2,0)
+            for i,g in enumerate([ids.METADATA_REGION_GUID,ids.BAT_REGION_GUID]):
+                struct.pack_into('<16sQII',r,16+32*i,g.bytes_le,(2+i)*MiB,MiB,1)
+            write(3*65536,signed(r));write(4*65536,r)
+            m=bytearray(MiB)
+            struct.pack_into('<8sHH',m,0,b'metadata',0,5)
+            entries=[(ids.FILE_PARAMETERS_GUID,struct.pack('<II',block,1)),(ids.VIRTUAL_DISK_SIZE_GUID,struct.pack('<Q',size)),(ids.VIRTUAL_DISK_ID_GUID,uuid.uuid4().bytes_le),(ids.LOGICAL_SECTOR_SIZE_GUID,struct.pack('<I',512)),(ids.PHYSICAL_SECTOR_SIZE_GUID,struct.pack('<I',4096))]
+            for i,(g,value) in enumerate(entries):
+                pos=65536+32*i
+                struct.pack_into('<16sIIII',m,32+i*32,g.bytes_le,pos,len(value),6 if i else 4,0)
+                m[pos:pos+len(value)]=value
+            write(2*MiB,m)
+            for i in range(blocks):write(3*MiB+8*(i+i//2048),struct.pack('<Q',4*MiB+block*i+6))
+            offset=4*MiB;length=blocks*block
+        out.seek(offset);shutil.copyfileobj(raw,out)
+        if out.tell()!=offset+size:raise ValueError('Disk changed')
+        if length>size:out.write(bytes(length-size))
+
 def main():
     # dispatch
+    if kind=='doc':return legacy_doc()
+    if kind=='rar':return rar_to_zip()
+    if kind=='mobi':return mobi_read()
+    if kind=='fbx':return fbx()
+    if kind=='xls':return structured()
+    if kind in ('qcow2','vhdx','vmdk') or fmt in ('qcow2','vhdx','vmdk'):return virtual_image()
+    if opt['mode']=='pack':return archive()
+    if opt['mode']=='split':return pdf_split()
+    if opt['mode']=='frames':return frames()
     if kind in ('obj','ply','stl','glb','off'):return mesh()
     if kind in ('ttf','otf','woff','woff2'):return font()
     if kind in ('img','raw','vhd'):return disk()

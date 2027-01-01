@@ -28,6 +28,15 @@
        <Button x:Name="Folder" Click="FolderClick"/>
       </WrapPanel>
       <TextBlock x:Name="Destination" Margin="0,6,0,10"/>
+      <WrapPanel Margin="0,0,0,9">
+       <ComboBox x:Name="Mode" Width="270" Margin="0,0,8,0" SelectionChanged="ModeChanged" Style="{StaticResource ModernComboBoxStyle}"/>
+       <StackPanel x:Name="CommonPanel" Orientation="Horizontal">
+       <ComboBox x:Name="Common" Width="112" Margin="0,0,8,0" Style="{StaticResource ModernComboBoxStyle}"/>
+       <Button x:Name="UseCommon" Click="UseCommonClick"/>
+       </StackPanel>
+       <TextBox x:Name="Prefix" Width="184" MaxLength="40" Margin="4,0" Style="{StaticResource ModernTextBoxStyle}"/>
+      </WrapPanel>
+      <TextBlock x:Name="ModeHelp" Margin="0,0,0,10" Opacity=".8"/>
       <ListBox x:Name="Queue" MinHeight="64" MaxHeight="240" Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
        <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem">
         <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
@@ -37,8 +46,8 @@
         <DataTemplate>
          <Grid>
           <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="120"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-          <TextBlock Foreground="{DynamicResource BrushTextPrimary}" Text="{Binding Name}" ToolTip="{Binding Path}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-          <ComboBox Grid.Column="1" ItemsSource="{Binding Targets}" SelectedItem="{Binding Target, Mode=TwoWay}" Style="{StaticResource ModernComboBoxStyle}" Margin="5,0"/>
+          <TextBlock Foreground="{DynamicResource BrushTextPrimary}" FontSize="13" Text="{Binding Name}" ToolTip="{Binding Path}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+          <ComboBox Grid.Column="1" IsEnabled="{Binding IsEnabled,ElementName=UseCommon}" ItemsSource="{Binding Targets}" SelectedItem="{Binding Target, Mode=TwoWay}" Style="{StaticResource ModernComboBoxStyle}" Margin="5,0"/>
           <TextBlock Grid.Column="2" Foreground="{DynamicResource BrushTextPrimary}" Text="{Binding Status}" Margin="8,0,0,0" VerticalAlignment="Center" ToolTip="{Binding Status}" MaxHeight="54"/>
          </Grid>
         </DataTemplate>
@@ -62,7 +71,7 @@
        <CheckBox x:Name="Strip" Style="{StaticResource ModernCheckBoxStyle}" IsChecked="True" Margin="0,3,15,3"/>
       </WrapPanel>
      </StackPanel>
-     <ProgressBar x:Name="Progress" Height="5" Margin="0,13,0,10"/>
+     <ProgressBar Style="{StaticResource ModernProgressBarStyle}" x:Name="Progress" Height="5" Margin="0,13,0,10"/>
      <WrapPanel>
       <Button x:Name="Run" Click="RunClick" Style="{StaticResource PrimaryButtonStyle}" Margin="0,3,8,3"/>
       <Button x:Name="Pause" Click="PauseClick" IsEnabled="False"/>

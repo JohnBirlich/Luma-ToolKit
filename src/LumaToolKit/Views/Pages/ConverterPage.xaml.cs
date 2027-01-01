@@ -16,7 +16,9 @@ public partial class ConverterPage : UserControl
     readonly ObservableCollection<Job> _jobs = new();
     CancellationTokenSource? _work;
     string? _folder, _last;
-    bool _paused;
+    bool _paused, _closing;
+    ConversionEngine? _session;
+
     public sealed class Job(string path) : INotifyPropertyChanged
     {
         public string Path => path;
@@ -36,6 +38,7 @@ public partial class ConverterPage : UserControl
     {
         InitializeComponent();
         Queue.ItemsSource = _jobs;
+        _jobs.CollectionChanged += (_,_) => SyncTargets();
         Speech.ItemsSource = new[] {"auto","ru","en"};
         Speech.SelectedIndex=0;
         Pixels.ItemsSource = new[] {0,320,640,1024,1280,1920,2560,3840};
@@ -44,12 +47,39 @@ public partial class ConverterPage : UserControl
         Pixels.SelectedIndex = Rate.SelectedIndex = 0;
         Threads.SelectedIndex = Environment.ProcessorCount > 1 ? 1 : 0;
         IsVisibleChanged += (_,_) => { if (IsVisible) TranslatePage(); };
-        Loaded += (_,_) => { if (Window.GetWindow(this) is { } w) w.Closed += (_,_) => _work?.Cancel(); };
+        Loaded += (_,_) =>
+        {
+            if (Window.GetWindow(this) is not { } window) return;
+            window.Closing += (_,e) =>
+            {
+                if (_work==null || e.Cancel) return;
+                e.Cancel=true;
+                _work.Cancel();
+                Status.Text=T("Остановка конвертера. После отмены закройте окно ещё раз.",
+                    "Stopping conversion. Close the window again when stopped.");
+            };
+            window.Closed += (_,_) =>
+            {
+                _closing=true;
+                _work?.Cancel();
+                _session?.Dispose();
+            };
+        };
     }
     void TranslatePage()
     {
         Hint.Text = T("Перетащите файлы сюда и выберите формат в каждой строке. Ноль сохраняет исходный размер или FPS. Оригиналы остаются на месте.",
             "Drop files here and choose a format per row. Zero keeps original size or FPS. Originals are preserved.");
+        int previous = Math.Max(0,Mode.SelectedIndex);
+        Mode.ItemsSource = new[] {T("Формат для каждого файла","Per-file conversion"),
+            T("Объединить PDF или изображения","Merge PDFs or images"),
+            T("Разделить PDF на страницы → ZIP","Split PDF pages → ZIP"),
+            T("Кадры видео → ZIP","Video frames → ZIP"),
+            T("Собрать файлы в ZIP","Pack files to ZIP")};
+        Mode.SelectedIndex=previous;
+        if (_jobs.Count==0) CommonPanel.Visibility=Visibility.Collapsed;
+        Prefix.Tag=T("Префикс результата","Output prefix");
+        UseCommon.Content=T("Для всех","Apply to all");
         Add.Content=T("＋ Добавить файлы","＋ Add files");
         Remove.Content=T("Убрать","Remove");
         Clear.Content=T("Очистить","Clear");
@@ -69,6 +99,37 @@ public partial class ConverterPage : UserControl
         Edition.Text=offline ? "LTK Offline" : "LTK Full";
         InstallAll.Visibility=offline ? Visibility.Collapsed : Visibility.Visible;
     }
+    string Operation => Mode.SelectedIndex switch {1=>"merge",2=>"split",3=>"frames",4=>"pack",_=>"standard"};
+    void SyncTargets()
+    {
+        var common = _jobs.Count==0 ? Array.Empty<string>() :
+            _jobs.Skip(1).Aggregate(_jobs[0].Targets,(acc,x)=>acc.Intersect(x.Targets).ToArray());
+        Common.ItemsSource=common;
+        Common.SelectedIndex=common.Length>0 ? 0 : -1;
+        CommonPanel.Visibility=common.Length>0 && Operation=="standard"?Visibility.Visible:Visibility.Collapsed;
+    }
+    void UseCommonClick(object sender,RoutedEventArgs e)
+    {
+        if(Common.SelectedItem is not string format) return;
+        foreach(var item in _jobs) item.Target=format;
+        Queue.Items.Refresh();
+    }
+    void ModeChanged(object sender,SelectionChangedEventArgs e)
+    {
+        if(UseCommon==null)return;
+        UseCommon.IsEnabled=Common.IsEnabled=Operation=="standard";
+        SyncTargets();
+        ModeHelp.Text=Operation switch
+        {
+            "merge"=>T("Добавьте либо PDF, либо изображения в нужном порядке.","Queue PDFs or images in the desired order. Use one type per batch."),
+            "split"=>T("Один ZIP на документ, до 2000 страниц.","One ZIP per PDF, up to 2000 pages."),
+            "frames"=>T("JPEG · до 500 кадров. При FPS 0 сохраняется один кадр в секунду.","JPEG · up to 500 frames. FPS 0 captures one frame per second."),
+            "pack"=>T("Один архив без вложенных путей. Имена должны различаться.","One flat archive. Filenames must be unique."),
+            _=>T("Документы и книги — текст без исходной вёрстки. PDF → изображение — первая страница. Таблицы — активный лист. Изображения — первый кадр.",
+                 "Documents and books use text extraction. PDF images use page one. Tables use the active sheet. Images use the first frame.")
+        };
+    }
+
     void AddPaths(IEnumerable<string> paths)
     {
         if (_work != null) return;
@@ -142,25 +203,37 @@ public partial class ConverterPage : UserControl
         Progress.IsIndeterminate=true;
         try
         {
-            using var engine=new ConversionEngine(AppContext.BaseDirectory);
+            var engine=_session ??= new ConversionEngine(AppContext.BaseDirectory);
+            string mode=all ? "standard" : Operation;
+            string Output(Job j) => mode switch {"standard"=>j.Target,"merge"=>"pdf",_=>"zip"};
+            bool combine=mode is "merge" or "pack";
+            if(mode=="merge" && _jobs.Any(j=>ConversionEngine.Extension(j.Path)=="pdf") &&
+                _jobs.Any(j=>ConversionEngine.Extension(j.Path)!="pdf"))
+                throw new InvalidDataException(T("Не смешивайте PDF и изображения","Use PDFs or images separately"));
             string[] groups=(all ? ConversionEngine.Files.SelectMany(x=>x.Groups) :
-                _jobs.SelectMany(j=>ConversionEngine.Modules(j.Path,j.Target))).Distinct().ToArray();
+                _jobs.SelectMany(j=>ConversionEngine.Plan(j.Path,Output(j),mode))).Distinct().ToArray();
+            var prefix=Prefix.Text.Trim();
+            if(prefix.IndexOfAny(System.IO.Path.GetInvalidFileNameChars())>=0)
+                throw new InvalidDataException(T("Недопустимый префикс","Invalid filename prefix"));
             var missing=ConversionEngine.Required(groups).Where(f=>!engine.Present(f)).ToArray();
             if(missing.Length>0)
             {
                 if(engine.Offline) throw new IOException(T("Восстановите модуль из архива Offline","Restore module from Offline ZIP")+" · "+missing[0].File);
                 var mb=missing.Sum(x=>x.Size)/1048576d;
                 if(MessageBox.Show(Window.GetWindow(this),T($"Загрузить модули ({mb:0.0} МиБ)? Файлы пользователя останутся на компьютере.",
-                    $"Download modules ({mb:0.0} MiB)? Your files remain on this computer.")+"\n"+string.Join(", ",groups)+"\nGPL / AGPL · Modules/manifest.json",
+                    $"Download modules ({mb:0.0} MiB)? Your files remain on this computer.")+"\n"+string.Join(", ",groups)
+                    +"\n"+T("Условия поставщиков и исходные тексты — Modules/manifest.json. Включая GPL и AGPL, если применяются.",
+                    "Provider terms and source links are in Modules/manifest.json, including GPL and AGPL where applicable."),
                     "Luma Converter",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes) return;
             }
             var report=new Progress<string>(s=>{if (_work==cts) Status.Text=s;});
             await Task.Run(()=>engine.PrepareAsync(groups,missing.Length>0,report,token),token);
             if(all){ModulesClick(this,new());Status.Text=T("Модули проверены","Modules verified");return;}
             var settings=new ConversionOptions((int)Quality.Value,(int)Pixels.SelectedItem,(int)Rate.SelectedItem,
-                (int)Threads.SelectedItem,Hardware.IsChecked==true,Strip.IsChecked==true,(string)Speech.SelectedItem);
+                (int)Threads.SelectedItem,Hardware.IsChecked==true,Strip.IsChecked==true,(string)Speech.SelectedItem,mode,prefix);
             Progress.IsIndeterminate=false;Progress.Maximum=_jobs.Count;Progress.Value=0;
             int done=0;
+            foreach(var item in _jobs) { item.Status="—";item.Result=null; }
             foreach(var job in _jobs)
             {
                 while(_paused)await Task.Delay(150,token);
@@ -170,11 +243,19 @@ public partial class ConverterPage : UserControl
                 try
                 {
                     var dest=_folder ?? System.IO.Path.GetDirectoryName(job.Path)!;
-                    var output=await Task.Run(()=>engine.RunAsync([job.Path],dest,job.Target,settings,token),token);
+                    string[] paths=combine ? _jobs.Select(j=>j.Path).ToArray() : [job.Path];
+                    var output=await Task.Run(()=>engine.RunAsync(paths,dest,Output(job),settings,token),token);
+                    if(combine)
+                    {
+                        _last=dest;
+                        foreach(var item in _jobs){item.Result=output;item.Status="✓ "+System.IO.Path.GetFileName(output);}
+                        Progress.Value=done=_jobs.Count;
+                        break;
+                    }
                     _last=dest;job.Result=output;job.Status="✓ "+System.IO.Path.GetFileName(output);done++;
                 }
                 catch(OperationCanceledException){job.Status=T("Отменено","Cancelled");throw;}
-                catch(Exception ex){job.Status=ex.Message;}
+                catch(Exception ex){job.Status=ex.Message;if(combine)break;}
                 Progress.Value++;
             }
             Status.Text=T($"Готово {done} из {_jobs.Count}",$"Completed {done} of {_jobs.Count}");
@@ -186,7 +267,7 @@ public partial class ConverterPage : UserControl
             _work=null;_paused=false;Progress.IsIndeterminate=false;
             Cancel.IsEnabled=Pause.IsEnabled=false;
             Controls.IsEnabled=Run.IsEnabled=InstallAll.IsEnabled=true;
-            TranslatePage();
+            if (!_closing) TranslatePage();
         }
     }
 }
