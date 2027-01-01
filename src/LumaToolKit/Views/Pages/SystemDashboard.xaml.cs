@@ -266,6 +266,8 @@ public partial class SystemDashboard : UserControl
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
     }
 
+    private (ulong? Free, ulong? Total, string Culture)? _memoryKey;
+
     private void Tick(object? sender, EventArgs e)
     {
         if (!_timer.IsEnabled) return;
@@ -313,16 +315,21 @@ public partial class SystemDashboard : UserControl
             RenderDetails(inventory,chosen);
             UpdateHardware();
         }
-        Set(MemoryFree, Bytes(_live?.AvailableRam));
-        Set(MemoryUsed, _live is { TotalRam: ulong ramTotal, AvailableRam: ulong ramAvailable } && ramAvailable <= ramTotal
-            ? Bytes(ramTotal - ramAvailable) : null);
-        double? memoryUsed = _live is { TotalRam: ulong total, AvailableRam: ulong available }
-            ? DashboardMetrics.UsedPercent(total, available) : null;
-        Set(MemoryLoad, Percent(memoryUsed));
-        MemoryBar.Visibility = memoryUsed.HasValue ? Visibility.Visible : Visibility.Hidden;
-        // Avoid invalidating the visual for differences below the displayed precision.
-        double scale = Math.Round(memoryUsed ?? 0,1) / 100;
-        if (MemoryFill.ScaleX != scale) MemoryFill.ScaleX = scale;
+        var memoryKey = (_live?.AvailableRam, _live?.TotalRam, System.Globalization.CultureInfo.CurrentCulture.Name);
+        if (_memoryKey != memoryKey)
+        {
+            _memoryKey = memoryKey;
+            Set(MemoryFree, Bytes(_live?.AvailableRam));
+            Set(MemoryUsed, _live is { TotalRam: ulong ramTotal, AvailableRam: ulong ramAvailable } && ramAvailable <= ramTotal
+                ? Bytes(ramTotal - ramAvailable) : null);
+            double? memoryUsed = _live is { TotalRam: ulong total, AvailableRam: ulong available }
+                ? DashboardMetrics.UsedPercent(total, available) : null;
+            Set(MemoryLoad, Percent(memoryUsed));
+            MemoryBar.Visibility = memoryUsed.HasValue ? Visibility.Visible : Visibility.Hidden;
+            // Avoid invalidating the visual for differences below the displayed precision.
+            double scale = Math.Round(memoryUsed ?? 0,1) / 100;
+            if (MemoryFill.ScaleX != scale) MemoryFill.ScaleX = scale;
+        }
 
         if (_pendingStorage is { IsCompleted: true } completedStorage)
         {
@@ -332,7 +339,7 @@ public partial class SystemDashboard : UserControl
         }
         if (_pendingStorage is null && now >= _nextStorage)
         {
-            _nextStorage = now.AddSeconds(3);
+            _nextStorage = now.AddSeconds(5);
             _pendingStorage = Task.Run(SystemDashboardSampler.ReadStorage);
         }
         UpdateNetwork(now);
@@ -342,11 +349,19 @@ public partial class SystemDashboard : UserControl
             _nextTweaks = now.AddSeconds(1);
             if (DataContext is MainViewModel vm)
             {
-                var tweaks = vm.TweakerPrivacyItems.Concat(vm.TweakerSystemItems).Concat(vm.TweakerContextItems)
-                    .Concat(vm.TweakerAppearanceItems).Concat(vm.TweakerDangerousItems).ToArray();
-                int checkedCount = tweaks.Count(t => t.IsApplied.HasValue);
-                Set(TweaksTotal, tweaks.Length.ToString());
-                Set(TweaksActive, checkedCount == 0 ? "— / 0" : $"{tweaks.Count(t => t.IsApplied == true)} / {checkedCount}");
+                int totalTweaks = 0, checkedCount = 0, applied = 0;
+                foreach (var group in new[] { vm.TweakerPrivacyItems, vm.TweakerSystemItems, vm.TweakerContextItems,
+                    vm.TweakerAppearanceItems, vm.TweakerDangerousItems })
+                {
+                    totalTweaks += group.Count;
+                    foreach (var item in group)
+                    {
+                        if (item.IsApplied.HasValue) checkedCount++;
+                        if (item.IsApplied == true) applied++;
+                    }
+                }
+                Set(TweaksTotal, totalTweaks.ToString());
+                Set(TweaksActive, checkedCount == 0 ? "— / 0" : $"{applied} / {checkedCount}");
             }
             else { Set(TweaksTotal, null); Set(TweaksActive, null); }
         }
@@ -602,7 +617,12 @@ public partial class SystemDashboard : UserControl
         void Sensor(TextBlock field, string? value)
         {
             Set(field, value);
-            field.ToolTip = value is null ? missing
+            field.ToolTip = value is null ? (values is null ? missing :
+                field == CpuFan || field == GpuFan
+                    ? (LocalizationService.IsEnglish ? "No identified fan RPM sensor." : "Не найден однозначный датчик оборотов вентилятора.")
+                    : field == BoardTemperature
+                    ? (LocalizationService.IsEnglish ? "No motherboard temperature sensor reported." : "Плата не сообщила температуру.")
+                    : missing)
                 : field == CpuVoltage ? LocalizationService.Translate("Напряжение ядра по данным LibreHardwareMonitor. На Intel это оценка по регистру процессора.")
                 : field == CpuFan || field == BoardTemperature ? "LibreHardwareMonitor / HP BIOS"
                 : "LibreHardwareMonitor";

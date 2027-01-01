@@ -1,6 +1,8 @@
-Luma-ToolKit v4.1.0 — Portable Launcher & Install Manager
+Luma-ToolKit v5.0.0 — Portable Launcher & Install Manager
 ========================================================
 Windows 10/11 x64 | .NET 10 self-contained | Ventoy-compatible USB layout
+
+Tools → Converter. Full downloads required modules on demand. Offline includes the converter engines. Keep Modules beside the launcher. See CONVERTER.md.
 
 GETTING STARTED
 Extract the portable ZIP to your chosen storage root. Run

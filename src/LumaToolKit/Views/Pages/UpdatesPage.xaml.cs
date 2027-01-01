@@ -105,7 +105,14 @@ public partial class UpdatesPage : UserControl
         ApplyButton.IsEnabled = false;
         var sha = await Task.Run(() => _service.StageAsync(_volume!,_release!,token),token);
         var result = await new FileVerificationService().VerifyFileAsync(_volume!.Child(UpdateSwap.Next),sha,cancellationToken:token);
-        if (result.HashMatches != true) throw new InvalidDataException();
+        var decision = SecurityGatePolicy.Evaluate(result);
+        if (result.HashMatches != true || decision.IsHardBlocked)
+            throw new InvalidDataException(decision.UserReason);
+        if (decision.RequiresExplicitConfirmation && MessageBox.Show(
+            T("Обновление не подписано. Издатель не подтверждён. Продолжить подготовку?",
+              "Unsigned update. Publisher identity is not verified. Continue staging?") + "\nSHA-256 " + sha,
+            "LTK", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+            throw new OperationCanceledException();
         Status.Text = $"SHA-256 ✓  {sha}\nAuthenticode • {result.SignatureStatus} {result.SignerSubject}";
         _sha = sha;
         ApplyButton.IsEnabled = true;

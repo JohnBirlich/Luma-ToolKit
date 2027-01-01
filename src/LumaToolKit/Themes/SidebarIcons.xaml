@@ -427,4 +427,16 @@
             </DrawingGroup>
         </DrawingImage.Drawing>
     </DrawingImage>
+    <DrawingImage x:Key="SidebarActionConverter">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Brush="#1262C5">
+                    <GeometryDrawing.Geometry><RectangleGeometry Rect="0,0,96,96" RadiusX="22" RadiusY="22"/></GeometryDrawing.Geometry>
+                </GeometryDrawing>
+                <GeometryDrawing Geometry="M20 34 H75 L61 20 M76 62 H21 L35 76">
+                    <GeometryDrawing.Pen><Pen Brush="White" Thickness="7" StartLineCap="Round" EndLineCap="Round" LineJoin="Round"/></GeometryDrawing.Pen>
+                </GeometryDrawing>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
 </ResourceDictionary>

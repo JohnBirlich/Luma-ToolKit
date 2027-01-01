@@ -1,0 +1,147 @@
+[
+  {
+    "inputs": "png jpg jpeg webp bmp tif tiff gif avif heic heif ico tga dds psd",
+    "outputs": "png jpg webp bmp tiff gif avif ico tga heic",
+    "modules": "image"
+  },
+  {
+    "inputs": "mp4 mov mkv avi webm flv wmv mpeg ts m4v",
+    "outputs": "mp4 mkv webm mov avi gif mp3 wav flac aac ogg opus m4a wma",
+    "modules": "media"
+  },
+  {
+    "inputs": "mp3 wav flac aac ogg opus m4a wma aiff",
+    "outputs": "mp3 wav flac aac ogg opus m4a wma",
+    "modules": "media"
+  },
+  {
+    "inputs": "txt md html htm docx",
+    "outputs": "txt html docx pdf",
+    "modules": "office pdf"
+  },
+  {
+    "inputs": "pdf",
+    "outputs": "pdf txt docx png jpg",
+    "modules": "office pdf"
+  },
+  {
+    "inputs": "png jpg jpeg webp bmp tif tiff gif avif heic heif ico tga dds psd",
+    "outputs": "pdf",
+    "modules": "image pdf"
+  },
+  {
+    "inputs": "csv tsv xlsx",
+    "outputs": "csv tsv xlsx json",
+    "modules": "office"
+  },
+  {
+    "inputs": "json",
+    "outputs": "yaml xml csv tsv xlsx",
+    "modules": "office"
+  },
+  {
+    "inputs": "yaml yml xml",
+    "outputs": "json",
+    "modules": "office"
+  },
+  {
+    "inputs": "zip tar tgz",
+    "outputs": "zip tar tgz 7z",
+    "modules": "archive"
+  },
+  {
+    "inputs": "txt md html htm docx pdf png jpg jpeg webp csv tsv xlsx json wav mp4 mkv",
+    "outputs": "zip 7z",
+    "modules": "archive"
+  },
+  {
+    "inputs": "png jpg jpeg webp bmp tif tiff gif avif heic heif ico tga dds psd",
+    "outputs": "txt",
+    "modules": "ocr image"
+  },
+  {
+    "inputs": "mp4 mov mkv avi webm flv wmv mpeg ts m4v mp3 wav flac aac ogg opus m4a wma aiff",
+    "outputs": "txt",
+    "modules": "media speech"
+  },
+  {
+    "inputs": "epub fb2",
+    "outputs": "txt html pdf docx",
+    "modules": "office pdf"
+  },
+  {
+    "inputs": "txt md html htm docx fb2 epub",
+    "outputs": "epub fb2",
+    "modules": "office"
+  },
+  {
+    "inputs": "obj stl ply glb off",
+    "outputs": "stl ply obj glb off",
+    "modules": "model"
+  },
+  {
+    "inputs": "ttf otf woff woff2",
+    "outputs": "ttf otf woff woff2",
+    "modules": "font"
+  },
+  {
+    "inputs": "img raw",
+    "outputs": "vhd",
+    "modules": "disk"
+  },
+  {
+    "inputs": "vhd",
+    "outputs": "img raw",
+    "modules": "disk"
+  },
+  {
+    "inputs": "zip",
+    "outputs": "iso",
+    "modules": "disk"
+  },
+  {
+    "inputs": "iso",
+    "outputs": "zip",
+    "modules": "disk"
+  },
+  {
+    "inputs": "doc",
+    "outputs": "txt docx html pdf",
+    "modules": "legacy office pdf"
+  },
+  {
+    "inputs": "xls",
+    "outputs": "xlsx csv tsv json",
+    "modules": "legacy office"
+  },
+  {
+    "inputs": "xlsx csv tsv json",
+    "outputs": "xls",
+    "modules": "legacy office"
+  },
+  {
+    "inputs": "rar",
+    "outputs": "zip",
+    "modules": ""
+  },
+  {
+    "inputs": "mobi",
+    "outputs": "txt epub fb2 html docx pdf",
+    "modules": "office pdf"
+  },
+  {
+    "inputs": "fbx",
+    "outputs": "obj stl glb ply off",
+    "modules": "model fbx"
+  },
+  {
+    "inputs": "img raw",
+    "outputs": "qcow2 vmdk vhdx",
+    "modules": "virtual"
+  },
+  {
+    "inputs": "vmdk vhdx qcow2",
+    "outputs": "raw img",
+    "modules": "virtual"
+  }
+]
