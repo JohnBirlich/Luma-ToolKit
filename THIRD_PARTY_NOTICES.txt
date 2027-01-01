@@ -24,7 +24,7 @@ System.IO.FileSystem.AccessControl 5.0.0 and runtime.native.System.IO.Ports 10.0
 Copyright Microsoft Corporation; MIT; https://github.com/dotnet/runtime.
 License and upstream notices are reproduced below.
 
-PawnIO is a separately installed optional driver, not installed or downloaded by LTK.
+PawnIO is an optional driver. Setup requires a separate user action and Windows elevation.
 Official signed edition: https://pawnio.eu/
 Source: https://github.com/namazso/PawnIO (GPL-2.0).
 LTK does not control fan speed, alter hardware settings, or enable unsigned/unrestricted drivers.

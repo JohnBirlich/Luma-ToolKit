@@ -67,7 +67,7 @@ public sealed class V4UpdatesTests
             id="other";
             Assert.Throws<IOException>(()=>guard.Child("Data"));
             id="usb";
-            var release = LauncherUpdates.Parse(Info("v4.2.0"));
+            var release = LauncherUpdates.Parse(Info("v6.0.0"));
             using var http = new HttpClient(new Reply(()=>new(HttpStatusCode.OK){Content=new StringContent(Sha+"  "+release.FileName)}));
             await Assert.ThrowsAsync<IOException>(()=>new LauncherUpdates(http,_=>0).StageAsync(guard,release,default));
             await Assert.ThrowsAsync<InvalidDataException>(()=>new LauncherUpdates(http,_=>long.MaxValue).StageAsync(guard,release,default));
