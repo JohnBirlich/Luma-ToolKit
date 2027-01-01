@@ -24,6 +24,7 @@
   {
     "file": "brotli-1.2.1-cp313-cp313-win_amd64.whl",
     "groups": [
+      "font",
       "archive"
     ],
     "url": "https://files.pythonhosted.org/packages/96/c2/0c7abb25013043d4bcf7dd768d343bf7dee6ce99ac8c172f7ee4aef1c772/brotli-1.2.1-cp313-cp313-win_amd64.whl",
@@ -53,6 +54,17 @@
     "sha256": "7a91720bc756843502c3b7504c77b8fe44217c85c537d85037f0f536151b2caa",
     "license": "MIT",
     "source": "https://files.pythonhosted.org/packages/d3/38/af70d7ab1ae9d4da450eeec1fa3918940a5fafb9055e934af8d6eb0c2313/et_xmlfile-2.0.0.tar.gz"
+  },
+  {
+    "file": "fonttools-4.69.1-cp313-cp313-win_amd64.whl",
+    "groups": [
+      "font"
+    ],
+    "url": "https://files.pythonhosted.org/packages/4e/ea/c23aa74379403076715fe3ba0b30528b0eed177c8003ad92c98fd881cafe/fonttools-4.69.1-cp313-cp313-win_amd64.whl",
+    "size": 2966198,
+    "sha256": "a1dedfe496cf57d0ff5f3874aaa87f618a61062e39d9cb6a8b809b87a8fe2ee9",
+    "license": "MIT",
+    "source": "https://files.pythonhosted.org/packages/06/7a/83dd380d74b56a57c3eafce90265035d8727469d05ca4d2942d14367a6c7/fonttools-4.69.1.tar.gz"
   },
   {
     "file": "imageio_ffmpeg-0.8.2-py3-none-win_amd64.whl",
@@ -123,7 +135,8 @@
   {
     "file": "numpy-2.2.6-cp313-cp313-win_amd64.whl",
     "groups": [
-      "speech"
+      "speech",
+      "model"
     ],
     "url": "https://files.pythonhosted.org/packages/cb/3b/d58c12eafcb298d4e6d0d40216866ab15f59e55d148a5658bb3132311fcf/numpy-2.2.6-cp313-cp313-win_amd64.whl",
     "size": 12610885,
@@ -196,6 +209,17 @@
     "sha256": "e47d9c655d276200e5d08f7b550097dacc826364b44931f0fbdc0da2e4bdf448",
     "license": "LGPL-2.1-or-later",
     "source": "https://files.pythonhosted.org/packages/14/c9/e2de4f98c21f2ff9e58047395b6a8e17701a0f2977f0e63f80948f61647f/pybcj-1.0.8.tar.gz"
+  },
+  {
+    "file": "pycdlib-1.23.0-py3-none-any.whl",
+    "groups": [
+      "disk"
+    ],
+    "url": "https://files.pythonhosted.org/packages/6a/38/0cf20ad9d8371f5a73ebe63891ea3bff92ca9b56948bd686d4ea7c55a5e5/pycdlib-1.23.0-py3-none-any.whl",
+    "size": 244748,
+    "sha256": "c45d8b18b49a9845e1548c697441632dbd87b29f20ecee819837577f11724a77",
+    "license": "LGPL-2.1-only",
+    "source": "https://files.pythonhosted.org/packages/11/60/dabeabf9dd3f04f4db5cf2d3929a54de64fedbe8ca83eae29909ec83c1cd/pycdlib-1.23.0.tar.gz"
   },
   {
     "file": "pycryptodomex-3.24.2-cp37-abi3-win_amd64.whl",
@@ -317,6 +341,17 @@
     "sha256": "71ace6f758a082ca478e5cbdd7751c71269ed3332397aa5b7c4e6e4936873407",
     "license": "MIT",
     "source": "https://files.pythonhosted.org/packages/66/48/6a3b4ca252e4efef6d907a71d04481bd5141eb1ae019386dcdce0146d0b8/texttable-1.7.8.tar.gz"
+  },
+  {
+    "file": "trimesh-5.2.6-py3-none-any.whl",
+    "groups": [
+      "model"
+    ],
+    "url": "https://files.pythonhosted.org/packages/4f/08/d04a8366644150f260ff231ee56d944cfdb14fd142590f122e857d5e915d/trimesh-5.2.6-py3-none-any.whl",
+    "size": 761788,
+    "sha256": "157a7a72b69928e3664e308635e9ab70cd494fa49d6dbaab8882b6d1e65a7ae4",
+    "license": "MIT",
+    "source": "https://files.pythonhosted.org/packages/ad/07/38f0827176982a88495595dc043f13a63dc8d235aa01e55117da08270a88/trimesh-5.2.6.tar.gz"
   },
   {
     "file": "typing_extensions-4.16.0-py3-none-any.whl",

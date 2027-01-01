@@ -15,6 +15,9 @@ public class ConverterTests
         Assert.Contains("speech", ConversionEngine.Modules("speech.wav","txt"));
         Assert.Contains("ocr", ConversionEngine.Modules("image.png","txt"));
         Assert.Contains("fb2", ConversionEngine.Targets("book.epub"));
+        Assert.Contains("vhd", ConversionEngine.Targets("disk.img"));
+        Assert.Contains("glb", ConversionEngine.Targets("mesh.stl"));
+        Assert.Contains("woff2", ConversionEngine.Targets("font.ttf"));
         Assert.Contains("7z", ConversionEngine.Targets("input.zip"));
         Assert.Empty(ConversionEngine.Targets("setup.exe"));
         Assert.Throws<NotSupportedException>(()=>ConversionEngine.Modules("file.png","mp3"));

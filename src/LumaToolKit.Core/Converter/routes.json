@@ -73,5 +73,35 @@
     "inputs": "txt md html htm docx fb2 epub",
     "outputs": "epub fb2",
     "modules": "office"
+  },
+  {
+    "inputs": "obj stl ply glb off",
+    "outputs": "stl ply obj glb off",
+    "modules": "model"
+  },
+  {
+    "inputs": "ttf otf woff woff2",
+    "outputs": "ttf otf woff woff2",
+    "modules": "font"
+  },
+  {
+    "inputs": "img raw",
+    "outputs": "vhd",
+    "modules": "disk"
+  },
+  {
+    "inputs": "vhd",
+    "outputs": "img raw",
+    "modules": "disk"
+  },
+  {
+    "inputs": "zip",
+    "outputs": "iso",
+    "modules": "disk"
+  },
+  {
+    "inputs": "iso",
+    "outputs": "zip",
+    "modules": "disk"
   }
 ]

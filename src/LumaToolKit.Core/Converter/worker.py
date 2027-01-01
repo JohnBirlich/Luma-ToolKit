@@ -302,8 +302,106 @@ def book_write(text):
         z.writestr('toc.ncx',f'<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><head><meta name="dtb:uid" content="{uid}"/></head><docTitle><text>{name}</text></docTitle><navMap><navPoint id="one" playOrder="1"><navLabel><text>{name}</text></navLabel><content src="content.xhtml"/></navPoint></navMap></ncx>')
         z.writestr('content.xhtml',f'<html xmlns="http://www.w3.org/1999/xhtml"><head><title>{name}</title></head><body>{body}</body></html>',zipfile.ZIP_DEFLATED)
 
+def mesh():
+    import trimesh
+    from trimesh.resolvers import ZipResolver
+    if src.stat().st_size>256*1024**2:raise ValueError('Mesh limit 256 MiB')
+    with io.BytesIO(src.read_bytes()) as data:
+        scene=trimesh.load_scene(data,file_type=kind,resolver=ZipResolver({}),allow_remote=False,skip_materials=True)
+    obj=scene.to_mesh()
+    if not len(obj.faces):raise ValueError('No triangles')
+    obj.export(str(dst),file_type=fmt)
+
+def font():
+    from fontTools.ttLib import TTFont
+    with TTFont(src) as f:
+        if 'OS/2' in f and (f['OS/2'].fsType & 2):raise ValueError('Restricted font')
+        if fmt in ('ttf','otf') and ((fmt=='ttf') != ('glyf' in f)):
+            raise ValueError('Choose TTF for TrueType or OTF for CFF')
+        f.flavor=fmt if fmt in ('woff','woff2') else None
+        f.save(dst)
+
+def disk():
+    import struct,time,uuid
+    length=src.stat().st_size
+    with src.open('rb') as s,dst.open('xb') as out:
+        if kind=='vhd':
+            if length<1024 or length%512:raise ValueError('Invalid VHD size')
+            s.seek(-512,2);footer=bytearray(s.read())
+            checksum=struct.unpack_from('>I',footer,64)[0]
+            footer[64:68]=bytes(4)
+            if (footer[:8]!=b'conectix' or struct.unpack_from('>I',footer,60)[0]!=2 or
+                checksum!=(~sum(footer)&0xffffffff) or struct.unpack_from('>Q',footer,48)[0]!=length-512):
+                raise ValueError('Only valid fixed-size VHD supported')
+            s.seek(0)
+            left=length-512
+            while left:
+                chunk=s.read(min(1048576,left))
+                if not chunk:raise ValueError('Truncated image')
+                out.write(chunk);left-=len(chunk)
+            return
+        if not length or length%512 or length>2040*1024**3:raise ValueError('512-byte sectors required, maximum 2040 GiB')
+        sectors=min(length//512,65535*16*255)
+        if sectors>=65535*16*63:heads,spt=16,255
+        else:
+            spt=17
+            heads=max(4,((sectors//spt)+1023)//1024)
+            if heads>16 or sectors//spt>=heads*1024:heads,spt=16,31
+            if sectors//spt>=heads*1024:heads,spt=16,63
+        cylinders=sectors//(heads*spt)
+        footer=bytearray(512)
+        struct.pack_into('>8sIIQI4sI4sQQHBBII16s',footer,0,b'conectix',2,65536,2**64-1,int(time.time())-946684800,
+            b'LTK5',65536,b'Wi2k',length,length,cylinders,heads,spt,2,0,uuid.uuid4().bytes)
+        struct.pack_into('>I',footer,64,~sum(footer)&0xffffffff)
+        shutil.copyfileobj(s,out)
+        if out.tell()!=length:raise ValueError('Image changed')
+        out.write(footer)
+
+def iso():
+    import pycdlib,zipfile,contextlib
+    from pathlib import PureWindowsPath
+    cd=pycdlib.PyCdlib()
+    if kind=='zip':
+        with zipfile.ZipFile(src) as z,contextlib.ExitStack() as stack:
+            cd.new(interchange_level=3,joliet=3,vol_ident='LUMA')
+            stack.callback(cd.close)
+            folders={'':''}
+            if len(z.infolist())>5000 or sum(x.file_size for x in z.infolist())>512*1024**2:raise ValueError('ISO limit 512 MiB / 5000 entries')
+            for i,x in enumerate(z.infolist()):
+                name=PureWindowsPath(x.filename)
+                if name.anchor or '..' in name.parts or ':' in x.filename:raise ValueError('Relative paths only')
+                folder=''
+                for part in name.parts[:-1]:
+                    prev=folder;folder+='/'+part
+                    if folder not in folders:
+                        folders[folder]=folders[prev]+'/D'+str(len(folders))
+                        cd.add_directory(iso_path=folders[folder],joliet_path=folder)
+                if not x.is_dir():
+                    cd.add_fp(io.BytesIO(z.read(x)),x.file_size,iso_path=folders[folder]+'/F'+str(i)+';1',joliet_path=folder+'/'+name.name)
+            cd.write(str(dst))
+    else:
+        cd.open(str(src))
+        try:
+            pathkey='joliet_path' if cd.has_joliet() else 'iso_path'
+            total=count=0
+            with zipfile.ZipFile(dst,'x',zipfile.ZIP_DEFLATED) as z:
+                for folder,dirs,files in cd.walk(**{pathkey:'/'}):
+                    for name in files:
+                        full=folder.rstrip('/')+'/'+name
+                        path=full.lstrip('/').removesuffix(';1')
+                        if '..' in PureWindowsPath(path).parts or ':' in path or '\\' in path:raise ValueError('Invalid path')
+                        params={pathkey:full}
+                        total+=cd.get_record(**params).data_length;count+=1
+                        if total>1024**3 or count>10000:raise ValueError('ISO limit 1 GiB / 10000 entries')
+                        with z.open(path,'w') as stream:cd.get_file_from_iso_fp(stream,**params)
+        finally:cd.close()
+
 def main():
     # dispatch
+    if kind in ('obj','ply','stl','glb','off'):return mesh()
+    if kind in ('ttf','otf','woff','woff2'):return font()
+    if kind in ('img','raw','vhd'):return disk()
+    if kind=='iso' or fmt=='iso':return iso()
     if kind in images and fmt=='txt':return ocr()
     if kind in movies+audio and fmt=='txt':return speech()
     if kind in ('epub','fb2'):return save_text(book_read())
