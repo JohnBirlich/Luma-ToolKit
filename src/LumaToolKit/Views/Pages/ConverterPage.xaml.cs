@@ -1,0 +1,190 @@
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using LumaToolKit.Core.Services;
+using LumaToolKit.Services;
+using Microsoft.Win32;
+
+namespace LumaToolKit.Views.Pages;
+
+public partial class ConverterPage : UserControl
+{
+    static string T(string ru, string en) => LocalizationService.IsEnglish ? en : ru;
+    readonly ObservableCollection<Job> _jobs = new();
+    CancellationTokenSource? _work;
+    string? _folder, _last;
+    bool _paused;
+    public sealed class Job(string path) : INotifyPropertyChanged
+    {
+        public string Path => path;
+        public string Name => System.IO.Path.GetFileName(path);
+        public string[] Targets { get; } = ConversionEngine.Targets(path);
+        public string Target { get; set; } = ConversionEngine.Targets(path).First(x => x != ConversionEngine.Extension(path));
+        public event PropertyChangedEventHandler? PropertyChanged;
+        string _status = "—";
+        public string Status
+        {
+            get => _status;
+            set { _status = value; PropertyChanged?.Invoke(this,new(nameof(Status))); }
+        }
+        public string? Result { get; set; }
+    }
+    public ConverterPage()
+    {
+        InitializeComponent();
+        Queue.ItemsSource = _jobs;
+        Pixels.ItemsSource = new[] {0,320,640,1024,1280,1920,2560,3840};
+        Rate.ItemsSource = new[] {0,12,24,25,30,50,60};
+        Threads.ItemsSource = Enumerable.Range(1,Math.Clamp(Environment.ProcessorCount,1,16));
+        Pixels.SelectedIndex = Rate.SelectedIndex = 0;
+        Threads.SelectedIndex = Environment.ProcessorCount > 1 ? 1 : 0;
+        IsVisibleChanged += (_,_) => { if (IsVisible) TranslatePage(); };
+        Loaded += (_,_) => { if (Window.GetWindow(this) is { } w) w.Closed += (_,_) => _work?.Cancel(); };
+    }
+    void TranslatePage()
+    {
+        Hint.Text = T("Перетащите файлы сюда и выберите формат в каждой строке. Ноль сохраняет исходный размер или FPS. Оригиналы остаются на месте.",
+            "Drop files here and choose a format per row. Zero keeps original size or FPS. Originals are preserved.");
+        Add.Content=T("＋ Добавить файлы","＋ Add files");
+        Remove.Content=T("Убрать","Remove");
+        Clear.Content=T("Очистить","Clear");
+        Folder.Content=T("Папка результата","Output folder");
+        Destination.Text=_folder ?? T("Рядом с оригиналом","Beside each original");
+        Run.Content=T("Конвертировать","Convert");
+        Cancel.Content=T("Отменить","Cancel");
+        Pause.Content=_paused ? T("Продолжить","Resume") : T("Пауза после файла","Pause after file");
+        Open.Content=T("Открыть папку","Open folder");
+        QualityText.Text=T("Качество","Quality");
+        WidthText.Text=T("Ширина","Width");
+        Hardware.Content=T("Ускорение H.264 с возвратом к CPU","H.264 acceleration with CPU fallback");
+        Strip.Content=T("Убирать метаданные медиа","Strip media metadata");
+        Modules.Content=T("Модули","Modules");
+        InstallAll.Content=T("Загрузить все модули","Download all modules");
+        bool offline=File.Exists(System.IO.Path.Combine(AppContext.BaseDirectory,"Modules","Offline.flag"));
+        Edition.Text=offline ? "LTK Offline" : "LTK Full";
+        InstallAll.Visibility=offline ? Visibility.Collapsed : Visibility.Visible;
+    }
+    void AddPaths(IEnumerable<string> paths)
+    {
+        if (_work != null) return;
+        int skipped = 0;
+        foreach (var path in paths)
+        {
+            if (!File.Exists(path) || !ConversionEngine.Targets(path).Any(x=>x!=ConversionEngine.Extension(path)) ||
+                _jobs.Any(j=>string.Equals(path,j.Path,StringComparison.OrdinalIgnoreCase))) { skipped++;continue; }
+            _jobs.Add(new Job(path));
+        }
+        Status.Text=T($"В очереди {_jobs.Count} · Пропущено {skipped}",$"Queued {_jobs.Count} · Skipped {skipped}");
+    }
+    void AddClick(object sender,RoutedEventArgs e)
+    {
+        var dialog=new OpenFileDialog{Multiselect=true};
+        if(dialog.ShowDialog()==true) AddPaths(dialog.FileNames);
+    }
+    void DragFiles(object sender, DragEventArgs e)
+    {
+        e.Effects=e.Data.GetDataPresent(DataFormats.FileDrop) && _work==null ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled=true;
+    }
+    void DropFiles(object sender,DragEventArgs e)
+    {
+        if(e.Data.GetData(DataFormats.FileDrop) is string[] files) AddPaths(files);
+        e.Handled=true;
+    }
+    void RemoveClick(object sender,RoutedEventArgs e) { if(Queue.SelectedItem is Job j)_jobs.Remove(j); }
+    void ClearClick(object sender,RoutedEventArgs e) { _jobs.Clear();Status.Text="";Progress.Value=0; }
+    void FolderClick(object sender,RoutedEventArgs e)
+    {
+        var dialog=new OpenFolderDialog();
+        if(dialog.ShowDialog()==true) { _folder=dialog.FolderName; Destination.Text=_folder; }
+    }
+    void OpenClick(object sender,RoutedEventArgs e)
+    {
+        try
+        {
+            var path=_folder ?? _last ?? System.IO.Path.GetDirectoryName(_jobs.FirstOrDefault()?.Path);
+            if(Directory.Exists(path))Process.Start(new ProcessStartInfo(path){UseShellExecute=true});
+            else Status.Text=T("Сначала выберите файлы","Select files first");
+        }
+        catch(Exception ex){Status.Text=ex.Message;}
+    }
+    void ModulesClick(object sender,RoutedEventArgs e)
+    {
+        try
+        {
+            using var engine=new ConversionEngine(AppContext.BaseDirectory);
+            Details.Text=engine.Folder + "\n" + string.Join("   ·   ",ConversionEngine.Files.SelectMany(x=>x.Groups).Distinct().Select(g=>{
+                var files=ConversionEngine.Required([g]);
+                return $"{g} {(files.All(engine.Present) ? "✓" : "○")} {files.Sum(x=>x.Size)/1048576d:0.0} MiB";
+            })) + T("\nПеред использованием проверяется SHA-256. Общие файлы хранятся один раз.",
+                "\nSHA-256 checked before use. Shared files stored once.");
+        }
+        catch(Exception ex){Details.Text=ex.Message;}
+    }
+    void CancelClick(object sender,RoutedEventArgs e) => _work?.Cancel();
+    void PauseClick(object sender,RoutedEventArgs e) { _paused=!_paused;TranslatePage(); }
+    async void InstallClick(object sender,RoutedEventArgs e) => await Execute(true);
+    async void RunClick(object sender,RoutedEventArgs e) => await Execute(false);
+    async Task Execute(bool all)
+    {
+        if (_work!=null) return;
+        if(!all && _jobs.Count==0) { AddClick(this,new());return; }
+        using var cts=new CancellationTokenSource();
+        _work=cts;
+        var token=cts.Token;
+        Controls.IsEnabled=Run.IsEnabled=InstallAll.IsEnabled=false;
+        Cancel.IsEnabled=true;Pause.IsEnabled=!all;
+        Progress.IsIndeterminate=true;
+        try
+        {
+            using var engine=new ConversionEngine(AppContext.BaseDirectory);
+            string[] groups=(all ? ConversionEngine.Files.SelectMany(x=>x.Groups) :
+                _jobs.SelectMany(j=>ConversionEngine.Modules(j.Path,j.Target))).Distinct().ToArray();
+            var missing=ConversionEngine.Required(groups).Where(f=>!engine.Present(f)).ToArray();
+            if(missing.Length>0)
+            {
+                if(engine.Offline) throw new IOException(T("Восстановите модуль из архива Offline","Restore module from Offline ZIP")+" · "+missing[0].File);
+                var mb=missing.Sum(x=>x.Size)/1048576d;
+                if(MessageBox.Show(Window.GetWindow(this),T($"Загрузить модули ({mb:0.0} МиБ)? Файлы пользователя останутся на компьютере.",
+                    $"Download modules ({mb:0.0} MiB)? Your files remain on this computer.")+"\n"+string.Join(", ",groups)+"\nGPL / AGPL · Modules/manifest.json",
+                    "Luma Converter",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes) return;
+            }
+            var report=new Progress<string>(s=>{if (_work==cts) Status.Text=s;});
+            await Task.Run(()=>engine.PrepareAsync(groups,missing.Length>0,report,token),token);
+            if(all){ModulesClick(this,new());Status.Text=T("Модули проверены","Modules verified");return;}
+            var settings=new ConversionOptions((int)Quality.Value,(int)Pixels.SelectedItem,(int)Rate.SelectedItem,
+                (int)Threads.SelectedItem,Hardware.IsChecked==true,Strip.IsChecked==true);
+            Progress.IsIndeterminate=false;Progress.Maximum=_jobs.Count;Progress.Value=0;
+            int done=0;
+            foreach(var job in _jobs)
+            {
+                while(_paused)await Task.Delay(150,token);
+                token.ThrowIfCancellationRequested();
+                Status.Text=job.Name;
+                job.Status=T("Обработка…","Working…");
+                try
+                {
+                    var dest=_folder ?? System.IO.Path.GetDirectoryName(job.Path)!;
+                    var output=await Task.Run(()=>engine.RunAsync([job.Path],dest,job.Target,settings,token),token);
+                    _last=dest;job.Result=output;job.Status="✓ "+System.IO.Path.GetFileName(output);done++;
+                }
+                catch(OperationCanceledException){job.Status=T("Отменено","Cancelled");throw;}
+                catch(Exception ex){job.Status=ex.Message;}
+                Progress.Value++;
+            }
+            Status.Text=T($"Готово {done} из {_jobs.Count}",$"Completed {done} of {_jobs.Count}");
+        }
+        catch(OperationCanceledException){Status.Text=T("Отменено","Cancelled");}
+        catch(Exception ex){Status.Text=ex.Message;}
+        finally
+        {
+            _work=null;_paused=false;Progress.IsIndeterminate=false;
+            Cancel.IsEnabled=Pause.IsEnabled=false;
+            Controls.IsEnabled=Run.IsEnabled=InstallAll.IsEnabled=true;
+            TranslatePage();
+        }
+    }
+}

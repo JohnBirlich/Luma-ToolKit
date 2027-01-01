@@ -1,0 +1,17 @@
+[
+  {
+    "inputs": "png jpg jpeg webp bmp tif tiff gif avif heic heif ico tga dds psd",
+    "outputs": "png jpg webp bmp tiff gif avif ico tga heic",
+    "modules": "image"
+  },
+  {
+    "inputs": "mp4 mov mkv avi webm flv wmv mpeg ts m4v",
+    "outputs": "mp4 mkv webm mov avi gif mp3 wav flac aac ogg opus m4a wma",
+    "modules": "media"
+  },
+  {
+    "inputs": "mp3 wav flac aac ogg opus m4a wma aiff",
+    "outputs": "mp3 wav flac aac ogg opus m4a wma",
+    "modules": "media"
+  }
+]

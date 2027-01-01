@@ -2560,3 +2560,30 @@ PawnIO official setup 2.2.0 (optional, unmodified)
 Copyright (c) namazso. All rights reserved. The official installer may be redistributed unmodified: https://github.com/a1ive/nwinfo/issues/86
 Official download: https://github.com/namazso/PawnIO.Setup/releases/tag/2.2.0
 Driver source: https://github.com/namazso/PawnIO (GPL-2.0 with exception). The signed driver itself is not separately extracted or redistributed. Installation requires user consent; no automatic installation.
+
+
+LTK converter modules
+The module catalog in Modules/manifest.json lists exact artifact URLs, package-declared
+license metadata and SHA-256 hashes. Compressed Python wheels include upstream notices
+and license texts under .dist-info, LICENSE or licenses directories. License metadata
+for a wrapper does not replace licensing of the native code it carries.
+Python 3.13.12 embedded distribution, Python Software Foundation, PSF license.
+https://www.python.org/downloads/release/python-31312/
+FFmpeg essentials (Gyan), GPL build within imageio-ffmpeg. https://www.gyan.dev/ffmpeg/builds/
+https://ffmpeg.org/ · https://github.com/imageio/imageio-ffmpeg
+PyMuPDF 1.26.7 / MuPDF, AGPL-3.0 or commercial. https://github.com/pymupdf/PyMuPDF
+Tesseract OCR language data, Apache-2.0. https://github.com/tesseract-ocr/tessdata_fast
+Whisper tiny multilingual model, MIT. https://github.com/openai/whisper
+Sherpa ONNX runtime and converted model. https://github.com/k2-fsa/sherpa-onnx
+ONNX Runtime, MIT. https://github.com/microsoft/onnxruntime
+Full does not bundle PawnIO or the runtime modules. Local Offline may include the signed installer.
+Review corresponding source, notices and codec redistribution conditions before public distribution.
+
+Module-specific declarations and upstream source links are in Modules/manifest.json.
+Consult licenses before downloading or redistributing. In particular:
+- pillow-heif Windows wheel: GPLv2 according to LICENSES_bundled.txt (includes x265).
+- imageio-ffmpeg wraps a Gyan GPLv3 executable. The wrapper license is separate.
+- PyMuPDF/MuPDF and dissect.hypervisor carry AGPL obligations.
+- Sherpa-ONNX uses ONNX Runtime https://github.com/microsoft/onnxruntime/blob/main/ThirdPartyNotices.txt
+- Assimp uses BSD-3-Clause. assimp_py uses MIT.
+- Windows bsdtar is provided by Windows. No RAR engine is distributed.

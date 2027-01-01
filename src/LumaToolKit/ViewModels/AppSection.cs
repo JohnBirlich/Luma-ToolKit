@@ -18,5 +18,6 @@ public enum AppSection
     Updates = 11,
     Inventory = 12,
     TweakProfiles = 13,
+    Converter = 14,
     Tweaker = 10
 }

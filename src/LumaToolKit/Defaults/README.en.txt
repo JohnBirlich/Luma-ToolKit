@@ -1,4 +1,4 @@
-Luma-ToolKit v4.2.0 — Portable Launcher & Install Manager
+Luma-ToolKit v4.3.0 — Portable Launcher & Install Manager
 ========================================================
 Windows 10/11 x64 | .NET 10 self-contained | Ventoy-compatible USB layout
 
