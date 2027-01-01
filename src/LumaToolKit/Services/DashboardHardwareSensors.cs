@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 using LumaToolKit.Core.Utilities;
 using LibreHardwareMonitor.Hardware;
-using LibreHardwareMonitor.PawnIo;
+using Microsoft.Win32;
 
 namespace LumaToolKit.Services;
 
@@ -12,7 +12,27 @@ internal sealed class DashboardHardwareSensors : IDisposable
 {
     private readonly Computer _computer = new() { IsCpuEnabled = true, IsGpuEnabled = true, IsMotherboardEnabled = true };
     private bool _opened;
-    public static bool DriverInstalled => PawnIo.IsInstalled;
+    // LHM 0.9.6 caches PawnIo.Version for the lifetime of the process.
+    // Probe Windows directly before opening LHM, so first-time setup can be used without restart.
+    public static bool DriverInstalled
+    {
+        get
+        {
+            try
+            {
+                using var service = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\PawnIO");
+                if (service is null) return false;
+                foreach (var view in new[] { RegistryView.Registry64, RegistryView.Registry32 })
+                {
+                    using var machine = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, view);
+                    using var uninstall = machine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO");
+                    if (Version.TryParse(uninstall?.GetValue("DisplayVersion") as string, out _)) return true;
+                }
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or System.IO.IOException) { }
+            return false;
+        }
+    }
 
     internal sealed class PawnAccessDeniedException : UnauthorizedAccessException { }
 
@@ -26,8 +46,12 @@ internal sealed class DashboardHardwareSensors : IDisposable
         if (!DriverInstalled) throw new InvalidOperationException("PawnIO must already be installed.");
         using (var handle = CreateFileW(@"\\?\GLOBALROOT\Device\PawnIO", 3, 3, IntPtr.Zero, 3, 128, IntPtr.Zero))
         {
-            if (handle.IsInvalid && Marshal.GetLastWin32Error() == 5)
-                throw new PawnAccessDeniedException();
+            if (handle.IsInvalid)
+            {
+                int error = Marshal.GetLastWin32Error();
+                if (error == 5) throw new PawnAccessDeniedException();
+                throw new System.ComponentModel.Win32Exception(error);
+            }
         }
         _computer.Open();
         _opened = true;

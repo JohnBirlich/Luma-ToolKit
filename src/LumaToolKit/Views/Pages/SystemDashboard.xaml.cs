@@ -429,14 +429,82 @@ public partial class SystemDashboard : UserControl
             StorageRows.Children.Add(new TextBlock { Text = "—", ToolTip = LocalizationService.Translate("Нет доступных томов с известным размером."), Style = (Style)FindResource("Value") });
     }
 
-    private void ToggleHardwareSensors(object sender, RoutedEventArgs e)
+    private bool _installerBusy;
+
+    private async void ToggleHardwareSensors(object sender, RoutedEventArgs e)
     {
+        if (_installerBusy) return;
         if (_hardwareStop is { IsCancellationRequested: false } && _hardwareWorker is { IsCompleted: false })
         {
             StopHardware();
             return;
         }
+        if (!DashboardHardwareSensors.DriverInstalled)
+        {
+            await OfferPawnIoInstallAsync();
+            return;
+        }
         StartHardware(automatic: false);
+    }
+
+    private async Task OfferPawnIoInstallAsync()
+    {
+        if (_installerBusy || _owner is null) return;
+        var choice = MessageBox.Show(_owner, LocalizationService.Translate("PawnIO 2.2.0 нужен для температур, напряжений и других аппаратных датчиков. Установка меняет Windows на этом ПК и требует прав администратора. Да — использовать официальный установщик рядом с LTK, если он имеется, иначе скачать. Нет — выбрать установщик с флешки или диска. Отмена — не устанавливать. В установщике оставьте официальную подписанную версию."),
+            LocalizationService.Translate("Аппаратные датчики"), MessageBoxButton.YesNoCancel,
+            MessageBoxImage.Warning, MessageBoxResult.Cancel);
+        if (choice is not (MessageBoxResult.Yes or MessageBoxResult.No)) return;
+        string? path = null;
+        if (choice == MessageBoxResult.Yes)
+        {
+            string local = System.IO.Path.Combine(AppContext.BaseDirectory, "PawnIO_setup.exe");
+            if (System.IO.File.Exists(local)) path = local;
+        }
+        if (choice == MessageBoxResult.No)
+        {
+            var picker = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = LocalizationService.Translate("Установщик PawnIO (PawnIO_setup.exe)"),
+                Filter = "PawnIO setup (*.exe)|*.exe", CheckFileExists = true,
+                InitialDirectory = AppContext.BaseDirectory
+            };
+            if (picker.ShowDialog(_owner) != true) return;
+            path = picker.FileName;
+        }
+        _installerBusy = true;
+        SensorToggle.IsEnabled = false;
+        string status = LocalizationService.Translate("Не удалось установить PawnIO. Проверьте цифровую подпись, доступ и результат установки.");
+        try
+        {
+            HardwareStatus.Text = LocalizationService.Translate("Подготовка PawnIO...");
+            using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+            var bytes = await PawnIoInstaller.ReadAsync(path, timeout.Token);
+            if (!IsLoaded || _owner is null || Dispatcher.HasShutdownStarted) return;
+            if (DashboardHardwareSensors.DriverInstalled) { StartHardware(automatic: false); return; }
+            HardwareStatus.Text = LocalizationService.Translate("Подтвердите UAC и завершите установку PawnIO");
+            int result = await PawnIoInstaller.InstallAsync(bytes);
+            if (result == 3010) status = LocalizationService.Translate("PawnIO требует перезагрузки Windows");
+            else if (result == 0 && DashboardHardwareSensors.DriverInstalled)
+            {
+                if (IsLoaded && _owner is not null && !Dispatcher.HasShutdownStarted) StartHardware(automatic: false);
+                return;
+            }
+        }
+        catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223) { status = LocalizationService.Translate("Установка PawnIO отменена"); }
+        catch (Exception ex) when (ex is System.IO.InvalidDataException or System.IO.EndOfStreamException) { status = LocalizationService.Translate("Установщик не совпадает с официальным PawnIO 2.2.0. Файл не запущен."); }
+        catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or OperationCanceledException) { status = LocalizationService.Translate("Не удалось получить установщик. Выберите официальный файл с диска."); }
+        catch (Exception) { }
+        finally
+        {
+            _installerBusy = false;
+            SensorToggle.IsEnabled = true;
+        }
+        HardwareStatus.Text = status;
+        SensorToggle.Content = DashboardHardwareSensors.DriverInstalled
+            ? LocalizationService.Translate("Аппаратные датчики") : LocalizationService.Translate("Установить PawnIO");
+        SetHardwareReadings(null);
+        if (IsLoaded && _owner is not null && !Dispatcher.HasShutdownStarted)
+            MessageBox.Show(_owner, status, LocalizationService.Translate("Аппаратные датчики"), MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     private void StartHardware(bool automatic)
@@ -444,11 +512,9 @@ public partial class SystemDashboard : UserControl
         if (_hardwareWorker is { IsCompleted: false }) return;
         if (!DashboardHardwareSensors.DriverInstalled)
         {
+            SensorToggle.Content = LocalizationService.Translate("Установить PawnIO");
             HardwareStatus.Text = LocalizationService.Translate("PawnIO не установлен");
             SetHardwareReadings(null);
-            if (automatic) return;
-            MessageBox.Show(_owner, LocalizationService.Translate("Для аппаратных датчиков нужен установленный официальный PawnIO (https://pawnio.eu/). LTK не устанавливает драйвер автоматически. После установки перезапустите LTK."),
-                LocalizationService.Translate("Аппаратные датчики"), MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
         _hardwareStop?.Dispose();
