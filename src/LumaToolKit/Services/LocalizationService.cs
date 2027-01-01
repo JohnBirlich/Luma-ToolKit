@@ -24,6 +24,16 @@ public static class LocalizationService
     private static readonly Dictionary<string, string> TranslationCache = new(StringComparer.Ordinal);
     private static readonly Dictionary<string, string> English = new(StringComparer.OrdinalIgnoreCase)
     {
+        ["Установить PawnIO"] = "Install PawnIO",
+        ["PawnIO 2.2.0 нужен для температур, напряжений и других аппаратных датчиков. Установка меняет Windows на этом ПК и требует прав администратора. Да — использовать официальный установщик рядом с LTK, если он имеется, иначе скачать. Нет — выбрать установщик с флешки или диска. Отмена — не устанавливать. В установщике оставьте официальную подписанную версию."] = "PawnIO 2.2.0 is required for temperatures, voltages and other hardware sensors. Installation changes Windows on this PC and requires administrator permission. Yes — use the official installer beside LTK if present, otherwise download it. No — select an installer from a USB drive or disk. Cancel — do not install. Keep the official signed edition in the installer.",
+        ["Установщик PawnIO (PawnIO_setup.exe)"] = "PawnIO installer (PawnIO_setup.exe)",
+        ["Подготовка PawnIO..."] = "Preparing PawnIO...",
+        ["Подтвердите UAC и завершите установку PawnIO"] = "Confirm UAC and complete PawnIO setup",
+        ["Установка PawnIO отменена"] = "PawnIO setup cancelled",
+        ["Не удалось установить PawnIO. Проверьте цифровую подпись, доступ и результат установки."] = "PawnIO setup did not complete. Check the digital signature, permissions and setup result.",
+        ["Установщик не совпадает с официальным PawnIO 2.2.0. Файл не запущен."] = "The installer does not match official PawnIO 2.2.0. The file was not executed.",
+        ["Не удалось получить установщик. Выберите официальный файл с диска."] = "Unable to retrieve the installer. Select the official file from disk.",
+        ["PawnIO требует перезагрузки Windows"] = "PawnIO requires a Windows restart",
         ["Обслуживание USB"] = "USB maintenance",
         ["Имя профиля"] = "Profile name",
         ["Описание профиля"] = "Profile description",

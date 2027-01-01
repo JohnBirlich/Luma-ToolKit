@@ -17,8 +17,19 @@ public sealed class DashboardHardwareConsentTests
         Assert.Contains("if (!_hardwareAutoStartAttempted)", dashboard);
         Assert.Contains("_hardwareAutoStartAttempted = true;", dashboard);
         Assert.Contains("StartHardware(automatic: true);", dashboard);
-        Assert.Contains("if (automatic) return;", dashboard);
-        Assert.DoesNotContain("MessageBoxResult.Yes", dashboard);
+        string startup = dashboard[dashboard.IndexOf("private void StartHardware(", StringComparison.Ordinal)..dashboard.IndexOf("private void StopHardware()", StringComparison.Ordinal)];
+        Assert.DoesNotContain("OfferPawnIoInstallAsync", startup);
+        Assert.DoesNotContain("PawnIoInstaller.InstallAsync", startup);
+        string offer = dashboard[dashboard.IndexOf("private async Task OfferPawnIoInstallAsync()", StringComparison.Ordinal)..dashboard.IndexOf("private void StartHardware(", StringComparison.Ordinal)];
+        Assert.True(offer.IndexOf("MessageBoxResult.Cancel", StringComparison.Ordinal) < offer.IndexOf("PawnIoInstaller.ReadAsync", StringComparison.Ordinal));
+        Assert.Contains("MessageBoxResult.Yes or MessageBoxResult.No", offer);
+        Assert.True(offer.IndexOf("PawnIoInstaller.ReadAsync", StringComparison.Ordinal) < offer.IndexOf("PawnIoInstaller.InstallAsync", StringComparison.Ordinal));
+        string installer = File.ReadAllText(Path.Combine(app, "Services", "PawnIoInstaller.cs"));
+        Assert.Contains("SetAccessRuleProtection($true, $false)", installer);
+        Assert.Contains("Get-AuthenticodeSignature", installer);
+        Assert.True(installer.IndexOf("$actual -ne $expected", StringComparison.Ordinal) < installer.IndexOf("[Diagnostics.Process]::Start($start)", StringComparison.Ordinal));
+        Assert.True(installer.IndexOf("$signature.Status -ne 'Valid'", StringComparison.Ordinal) < installer.IndexOf("[Diagnostics.Process]::Start($start)", StringComparison.Ordinal));
+        Assert.DoesNotContain("unrestricted", installer, StringComparison.OrdinalIgnoreCase);
         string pause = dashboard[dashboard.IndexOf("private void Stop()", StringComparison.Ordinal)..
             dashboard.IndexOf("private void EnsureSamplingWorker()", StringComparison.Ordinal)];
         Assert.DoesNotContain("StopHardware();", pause);

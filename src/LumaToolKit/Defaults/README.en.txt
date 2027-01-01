@@ -75,3 +75,7 @@ Version 4.0.0
 If a swap leaves the EXE missing, obtain a trusted SHA-256 for the original EXE. Verify Data/Cache/ltk-apply.exe against that digest before running it. Run the following in PowerShell from PortableLauncher, replacing HASH with the verified value. Recovery only restores an absent executable. If the hash or volume changed, restore a known-good copy manually.
 
     Start-Process .\Data\Cache\ltk-apply.exe -ArgumentList '--ltk-recover','HASH' -Wait -PassThru
+
+### PawnIO on a new computer
+
+When the driver is missing, Dashboard shows Install PawnIO. Click and confirm: LTK uses the official signed 2.2.0 installer beside the EXE (including offline), downloads it from GitHub if absent, or lets you select the file yourself. Size, SHA-256 and Authenticode signature are checked before running setup. Keep the official signed edition and approve UAC if intended. LTK itself stays unelevated. The driver installs into Windows on that PC, not on the USB drive; standard Windows counters remain available if declined. Restart Windows manually if requested. Official site: https://pawnio.eu/
