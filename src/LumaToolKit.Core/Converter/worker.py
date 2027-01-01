@@ -58,8 +58,187 @@ def media():
             try:return ffmpeg(args+['-c:v',codec,'-b:v',str(quality*70)+'k','-c:a','aac'])
             except ValueError:dst.unlink(missing_ok=True)
     ffmpeg(args+['-c:v','libx264','-preset','veryfast','-crf',str(40-quality*26//100),'-pix_fmt','yuv420p','-c:a','aac'])
+def pdf_work():
+    import pymupdf as pdf
+    if kind=='pdf':
+        with pdf.open(src) as doc:
+            if fmt in ('png','jpg'):
+                page=doc[0]
+                scale=min(4,(width or 1440)/max(page.rect.width,1))
+                if page.rect.height*scale>16000:raise ValueError('Page dimensions')
+                page.get_pixmap(matrix=pdf.Matrix(scale,scale)).save(dst)
+                return
+            if fmt=='pdf':
+                for path in paths[1:]:
+                    with pdf.open(path) as other:doc.insert_pdf(other)
+                if opt['strip']:doc.set_metadata({})
+                doc.save(dst,garbage=4,deflate=True,clean=True)
+                return
+            return save_text('\n\n'.join(p.get_text() for p in doc))
+    with pdf.open() as doc:
+        from PIL import Image,ImageOps
+        for path in paths:
+            import pillow_heif
+            pillow_heif.register_heif_opener()
+            with Image.open(path) as im:
+                im=ImageOps.exif_transpose(im).convert('RGB')
+                data=io.BytesIO()
+                im.save(data,'JPEG',quality=quality)
+                page=doc.new_page(width=595,height=842)
+                page.insert_image(page.rect,stream=data.getvalue())
+        doc.save(dst,deflate=True)
+
+def save_text(text):
+    import html
+    if fmt=='txt':dst.write_text(text,'utf-8')
+    elif fmt=='html':
+        dst.write_text('<!doctype html><meta charset="utf-8"><pre>'+html.escape(text)+'</pre>','utf-8')
+    elif fmt=='docx':
+        import docx
+        doc=docx.Document()
+        for line in text.splitlines():doc.add_paragraph(line)
+        doc.save(dst)
+    elif fmt=='pdf':
+        import pymupdf as pdf
+        from textwrap import wrap
+        font=Path(os.environ['SystemRoot'])/'Fonts/arial.ttf'
+        with pdf.open() as doc:
+            y=900
+            for line in text.splitlines() or ['']:
+                for part in wrap(line,75) or ['']:
+                    if y>792:
+                        page=doc.new_page()
+                        page.insert_font(fontname='ltk',fontfile=str(font));y=45
+                    page.insert_text((36,y),part,fontsize=10,fontname='ltk')
+                    y+=15
+            doc.save(dst,deflate=True)
+    else: raise ValueError(fmt)
+
+def text_doc():
+    if kind=='docx':
+        import docx
+        doc=docx.Document(src)
+        text='\n'.join(p.text for p in doc.paragraphs)
+        for tbl in doc.tables:
+            text+='\n'+'\n'.join('\t'.join(c.text for c in r.cells) for r in tbl.rows)
+    else:
+        text=src.read_text('utf-8-sig')
+        if kind=='md':
+            from markdown_it import MarkdownIt
+            text=MarkdownIt('commonmark',{'html':False}).render(text)
+        if kind in ('html','htm','md'):
+            from bs4 import BeautifulSoup
+            text=BeautifulSoup(text,'html.parser').get_text('\n',strip=True)
+    save_text(text)
+
+def structured():
+    import csv,yaml
+    if kind=='json':value=json.loads(src.read_text('utf-8-sig'))
+    elif kind in ('yaml','yml'):value=yaml.safe_load(src.read_text('utf-8-sig'))
+    elif kind=='xml':
+        from defusedxml.ElementTree import parse
+        def tree(e):
+            return dict(tag=e.tag,attributes=e.attrib,text=e.text,tail=e.tail,children=[tree(x) for x in e])
+        value=tree(parse(src).getroot())
+    else:
+        if kind=='xlsx':
+            import openpyxl
+            book=openpyxl.load_workbook(src,read_only=True,data_only=True,keep_links=False)
+            try:rows=[list(r) for r in book.active.values]
+            finally:book.close()
+        else:
+            with src.open(encoding='utf-8-sig',newline='') as f:rows=list(csv.reader(f,delimiter=',' if kind=='csv' else '\t'))
+        if not rows:raise ValueError('Empty table')
+        if fmt=='json' and len(set(rows[0]))!=len(rows[0]):raise ValueError('Duplicate column names')
+        if fmt=='json' and any(len(r)!=len(rows[0]) for r in rows):raise ValueError('Column count')
+        value=[dict(zip(rows[0],r)) for r in rows[1:]]
+    if fmt=='json':dst.write_text(json.dumps(value,ensure_ascii=False,indent=2,default=str),'utf-8')
+    elif fmt=='yaml':dst.write_text(yaml.safe_dump(value,allow_unicode=True,sort_keys=False),'utf-8')
+    elif fmt=='xml':
+        from xml.etree import ElementTree as et
+        def convert(x):
+            if isinstance(x,dict) and set(x)=={'tag','attributes','text','tail','children'}:
+                import re
+                if any(not re.fullmatch(r'(\{[^{}]*\})?[\w.-]+',s) for s in [x['tag'],*x['attributes']]):raise ValueError('XML name')
+                e=et.Element(x['tag'],x['attributes']);e.text=x['text'];e.tail=x['tail']
+                for child in x['children']:e.append(convert(child))
+            else:
+                e=et.Element('value')
+                if isinstance(x,(list,dict)):
+                    for k,v in (x.items() if isinstance(x,dict) else enumerate(x)):
+                        c=convert(v);c.set('key',str(k));e.append(c)
+                else:e.text=str(x)
+            return e
+        et.ElementTree(convert(value)).write(dst,encoding='utf-8',xml_declaration=True)
+    else:
+        if kind=='json':
+            if not isinstance(value,list) or not value or not all(isinstance(r,dict) for r in value):raise ValueError('JSON array of objects required')
+            keys=list(dict.fromkeys(k for row in value for k in row))
+            rows=[keys]+[[r.get(k,'') for k in keys] for r in value]
+        if fmt=='xlsx':
+            from openpyxl import Workbook
+            from openpyxl.cell import WriteOnlyCell
+            book=Workbook(write_only=True);sheet=book.create_sheet()
+            def cell(v):
+                c=WriteOnlyCell(sheet,value=v)
+                if isinstance(v,str):c.data_type='s'
+                return c
+            for row in rows:sheet.append([cell(v) for v in row])
+            book.save(dst)
+        else:
+            def safe(v):return "'"+v if isinstance(v,str) and v.lstrip().startswith(('=','+','-','@')) else v
+            with dst.open('w',encoding='utf-8-sig',newline='') as f:
+                writer=csv.writer(f,delimiter=',' if fmt=='csv' else '\t')
+                for r in rows:writer.writerow([safe(v) for v in r])
+
+def archive():
+    import tarfile,zipfile,contextlib
+    from pathlib import PureWindowsPath
+    used=set()
+    with contextlib.ExitStack() as stack:
+        if fmt=='zip':out=stack.enter_context(zipfile.ZipFile(dst,'x',zipfile.ZIP_DEFLATED))
+        elif fmt=='7z':
+            import py7zr
+            out=stack.enter_context(py7zr.SevenZipFile(dst,'w'))
+        else:out=stack.enter_context(tarfile.open(dst,'w:gz' if fmt=='tgz' else 'w'))
+        total=0
+        def put(name,s,amount):
+            nonlocal total
+            p=PureWindowsPath(name)
+            if p.anchor or '..' in p.parts or ':' in name or not p.name or p.as_posix().casefold() in used:raise ValueError('Invalid or duplicate archive member')
+            used.add(p.as_posix().casefold())
+            total+=amount
+            if total>2**30 or len(used)>10000:raise ValueError('Archive limit 1 GiB / 10000 entries')
+            if fmt=='zip':
+                with out.open(p.as_posix(),'w') as w:shutil.copyfileobj(s,w)
+            elif fmt=='7z':
+                if amount>128*1024**2:raise ValueError('7z entry limit 128 MiB')
+                out.writestr(s.read(),p.as_posix())
+            else:
+                info=tarfile.TarInfo(p.as_posix());info.size=amount
+                out.addfile(info,s)
+        if kind=='zip':
+            with zipfile.ZipFile(src) as z:
+                for m in z.infolist():
+                    if not m.is_dir():
+                        with z.open(m) as s:put(m.filename,s,m.file_size)
+        elif kind in ('tar','tgz'):
+            with tarfile.open(src) as z:
+                for m in z:
+                    if m.isfile():
+                        with z.extractfile(m) as s:put(m.name,s,m.size)
+                    elif not m.isdir():raise ValueError('Only regular files supported')
+        else:
+            for path in paths:
+                with path.open('rb') as s:put(path.name,s,path.stat().st_size)
+    if not used:raise ValueError('Empty archive')
+
 def main():
     # dispatch
+    if fmt in ('zip','tar','tgz','7z'):return archive()
+    if kind=='pdf' or (kind in images and fmt=='pdf'):return pdf_work()
+    if kind in ('txt','md','htm','html','docx'):return text_doc()
+    if kind in ('json','xml','yaml','yml','csv','tsv','xlsx'):return structured()
     if kind in images:return image_convert()
     if kind in audio+movies:return media()
     raise ValueError('Unsupported input')

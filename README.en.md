@@ -4,9 +4,9 @@
   <img src="src/LumaToolKit/Assets/luma-256.png" alt="Luma-ToolKit logo" width="128" height="128">
 </p>
 
-### 4.3.0 Full
+### 4.4.0 Full
 
-[Release notes](docs/RELEASE_NOTES_v4.3.0.md)
+[Release notes](docs/RELEASE_NOTES_v4.4.0.md)
 
 ## Portable Launcher & Install Manager
 

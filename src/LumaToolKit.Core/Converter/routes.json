@@ -13,5 +13,45 @@
     "inputs": "mp3 wav flac aac ogg opus m4a wma aiff",
     "outputs": "mp3 wav flac aac ogg opus m4a wma",
     "modules": "media"
+  },
+  {
+    "inputs": "txt md html htm docx",
+    "outputs": "txt html docx pdf",
+    "modules": "office pdf"
+  },
+  {
+    "inputs": "pdf",
+    "outputs": "pdf txt docx png jpg",
+    "modules": "office pdf"
+  },
+  {
+    "inputs": "png jpg jpeg webp bmp tif tiff gif avif heic heif ico tga dds psd",
+    "outputs": "pdf",
+    "modules": "image pdf"
+  },
+  {
+    "inputs": "csv tsv xlsx",
+    "outputs": "csv tsv xlsx json",
+    "modules": "office"
+  },
+  {
+    "inputs": "json",
+    "outputs": "yaml xml csv tsv xlsx",
+    "modules": "office"
+  },
+  {
+    "inputs": "yaml yml xml",
+    "outputs": "json",
+    "modules": "office"
+  },
+  {
+    "inputs": "zip tar tgz",
+    "outputs": "zip tar tgz 7z",
+    "modules": "archive"
+  },
+  {
+    "inputs": "txt md html htm docx pdf png jpg jpeg webp csv tsv xlsx json wav mp4 mkv",
+    "outputs": "zip 7z",
+    "modules": "archive"
   }
 ]
