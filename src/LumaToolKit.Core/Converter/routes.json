@@ -53,5 +53,25 @@
     "inputs": "txt md html htm docx pdf png jpg jpeg webp csv tsv xlsx json wav mp4 mkv",
     "outputs": "zip 7z",
     "modules": "archive"
+  },
+  {
+    "inputs": "png jpg jpeg webp bmp tif tiff gif avif heic heif ico tga dds psd",
+    "outputs": "txt",
+    "modules": "ocr image"
+  },
+  {
+    "inputs": "mp4 mov mkv avi webm flv wmv mpeg ts m4v mp3 wav flac aac ogg opus m4a wma aiff",
+    "outputs": "txt",
+    "modules": "media speech"
+  },
+  {
+    "inputs": "epub fb2",
+    "outputs": "txt html pdf docx",
+    "modules": "office pdf"
+  },
+  {
+    "inputs": "txt md html htm docx fb2 epub",
+    "outputs": "epub fb2",
+    "modules": "office"
   }
 ]

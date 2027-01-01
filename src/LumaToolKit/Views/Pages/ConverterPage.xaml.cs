@@ -36,6 +36,8 @@ public partial class ConverterPage : UserControl
     {
         InitializeComponent();
         Queue.ItemsSource = _jobs;
+        Speech.ItemsSource = new[] {"auto","ru","en"};
+        Speech.SelectedIndex=0;
         Pixels.ItemsSource = new[] {0,320,640,1024,1280,1920,2560,3840};
         Rate.ItemsSource = new[] {0,12,24,25,30,50,60};
         Threads.ItemsSource = Enumerable.Range(1,Math.Clamp(Environment.ProcessorCount,1,16));
@@ -156,7 +158,7 @@ public partial class ConverterPage : UserControl
             await Task.Run(()=>engine.PrepareAsync(groups,missing.Length>0,report,token),token);
             if(all){ModulesClick(this,new());Status.Text=T("Модули проверены","Modules verified");return;}
             var settings=new ConversionOptions((int)Quality.Value,(int)Pixels.SelectedItem,(int)Rate.SelectedItem,
-                (int)Threads.SelectedItem,Hardware.IsChecked==true,Strip.IsChecked==true);
+                (int)Threads.SelectedItem,Hardware.IsChecked==true,Strip.IsChecked==true,(string)Speech.SelectedItem);
             Progress.IsIndeterminate=false;Progress.Maximum=_jobs.Count;Progress.Value=0;
             int done=0;
             foreach(var job in _jobs)

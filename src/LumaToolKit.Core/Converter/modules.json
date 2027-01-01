@@ -121,6 +121,17 @@
     "source": "https://files.pythonhosted.org/packages/50/f0/a7786212b5a4cb9ba05ae84a2bbd11d1d0279523aea0424b6d981d652a14/multivolumefile-0.2.3.tar.gz"
   },
   {
+    "file": "numpy-2.2.6-cp313-cp313-win_amd64.whl",
+    "groups": [
+      "speech"
+    ],
+    "url": "https://files.pythonhosted.org/packages/cb/3b/d58c12eafcb298d4e6d0d40216866ab15f59e55d148a5658bb3132311fcf/numpy-2.2.6-cp313-cp313-win_amd64.whl",
+    "size": 12610885,
+    "sha256": "b0544343a702fa80c95ad5d3d608ea3599dd54d4632df855e4c8d24eb6ecfa1c",
+    "license": "BSD-3-Clause plus OpenBLAS, GCC runtime exceptions and bundled notices",
+    "source": "https://files.pythonhosted.org/packages/76/21/7d2a95e4bba9dc13d043ee156a356c0a8f0c6309dff6b21b4d71a073b8a8/numpy-2.2.6.tar.gz"
+  },
+  {
     "file": "openpyxl-3.1.5-py2.py3-none-any.whl",
     "groups": [
       "office"
@@ -253,6 +264,28 @@
     "source": "https://files.pythonhosted.org/packages/9e/42/c819e9d85a067670a4cb01ae49e00c974567e787d7944d1c9e4ae4030a67/pyzstd-0.20.1.tar.gz"
   },
   {
+    "file": "sherpa_onnx-2.0.4-cp313-cp313-win_amd64.whl",
+    "groups": [
+      "speech"
+    ],
+    "url": "https://files.pythonhosted.org/packages/2a/75/c07ceae87b318f2dd462fb43914a4311ec2b050897a3708b603a390b724e/sherpa_onnx-2.0.4-cp313-cp313-win_amd64.whl",
+    "size": 2837009,
+    "sha256": "b2ebde323122c5fc999fc12c86c928366345821b919055b6b46e5d172fea17c8",
+    "license": "Apache-2.0",
+    "source": "https://files.pythonhosted.org/packages/f2/e8/bb99d87c3754d549435bb4d07649d02b8f4acdc6fde67320f1ea59f36d49/sherpa_onnx-2.0.4.tar.gz"
+  },
+  {
+    "file": "sherpa_onnx_core-2.0.4-py3-none-win_amd64.whl",
+    "groups": [
+      "speech"
+    ],
+    "url": "https://files.pythonhosted.org/packages/17/1c/c257f40d17c228c627961f7d65fbb2aa4397c7393cb6779b99eeb32f9947/sherpa_onnx_core-2.0.4-py3-none-win_amd64.whl",
+    "size": 18346926,
+    "sha256": "c4ae7a06bedc35b52f1278c2dbddd5d33758ae0573a11357bcf87577c8502574",
+    "license": "Apache-2.0 plus ONNX Runtime (MIT, upstream third-party notices)",
+    "source": "https://github.com/k2-fsa/sherpa-onnx"
+  },
+  {
     "file": "soupsieve-4.1.6-py3-none-any.whl",
     "groups": [
       "office"
@@ -262,6 +295,17 @@
     "sha256": "85558f511c7d71e6695637939f3ff5997d54100abeca44df0d02903fe9368808",
     "license": "MIT",
     "source": "https://files.pythonhosted.org/packages/57/81/cca525e61310a48ce0e1e52e91e6decd9dbdf3c2c349ff650a97fb401378/soupsieve-4.1.6.tar.gz"
+  },
+  {
+    "file": "tesserocr-2.13.0-cp313-cp313-win_amd64.whl",
+    "groups": [
+      "ocr"
+    ],
+    "url": "https://files.pythonhosted.org/packages/0b/92/69b37fd0be24f65fa0699a0c84b98093cc6061b71fd5175b9e748b6e3ac4/tesserocr-2.13.0-cp313-cp313-win_amd64.whl",
+    "size": 23167947,
+    "sha256": "980236d904b58f10b4251a015d0262968e1cb51aeb00e47c608e666c32ab4027",
+    "license": "MIT wrapper, Tesseract Apache-2.0, Leptonica BSD-2-Clause, bundled notices",
+    "source": "https://files.pythonhosted.org/packages/8c/c5/be11a18c29f43369a3db8f418de81f98ca467783ddf8affadfacc16459fd/tesserocr-2.13.0.tar.gz"
   },
   {
     "file": "texttable-1.7.8-py2.py3-none-any.whl",
@@ -296,5 +340,38 @@
     "size": 10941233,
     "sha256": "76f238f606250c87c6beac75dccd35ee99070a13490555936abb6cb64ecce3d0",
     "source": "https://www.python.org/downloads/release/python-31312/"
+  },
+  {
+    "file": "tiny.tar.bz2",
+    "groups": [
+      "speech"
+    ],
+    "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-tiny.tar.bz2",
+    "license": "MIT",
+    "size": 116204861,
+    "sha256": "c46116994e539aa165266d96b325252728429c12535eb9d8b6a2b10f129e66b1",
+    "source": "https://github.com/openai/whisper"
+  },
+  {
+    "file": "eng.traineddata",
+    "groups": [
+      "ocr"
+    ],
+    "url": "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/eng.traineddata",
+    "license": "Apache-2.0",
+    "size": 4113088,
+    "sha256": "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2",
+    "source": "https://github.com/tesseract-ocr/tessdata_fast"
+  },
+  {
+    "file": "rus.traineddata",
+    "groups": [
+      "ocr"
+    ],
+    "url": "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/rus.traineddata",
+    "license": "Apache-2.0",
+    "size": 3861738,
+    "sha256": "e16e5e036cce1d9ec2b00063cf8b54472625b9e14d893a169e2b0dedeb4df225",
+    "source": "https://github.com/tesseract-ocr/tessdata_fast"
   }
 ]

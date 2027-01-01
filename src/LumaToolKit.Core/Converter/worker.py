@@ -89,6 +89,7 @@ def pdf_work():
         doc.save(dst,deflate=True)
 
 def save_text(text):
+    if fmt in ('fb2','epub'):return book_write(text)
     import html
     if fmt=='txt':dst.write_text(text,'utf-8')
     elif fmt=='html':
@@ -233,8 +234,79 @@ def archive():
                 with path.open('rb') as s:put(path.name,s,path.stat().st_size)
     if not used:raise ValueError('Empty archive')
 
+def ocr():
+    import tesserocr,pillow_heif
+    from PIL import Image,ImageOps
+    pillow_heif.register_heif_opener()
+    lang={'en':'eng','ru':'rus'}.get(opt['language'],'rus+eng')
+    with Image.open(src) as im:
+        im=ImageOps.exif_transpose(im).convert('RGB')
+        result=tesserocr.image_to_text(im,lang=lang,path=str(Path.cwd())).strip()
+    if not result:raise ValueError('OCR · No text')
+    dst.write_text(result,'utf8')
+
+def speech():
+    import wave,tarfile,numpy as np,sherpa_onnx
+    names=['tiny-encoder.int8.onnx','tiny-decoder.int8.onnx','tiny-tokens.txt']
+    if not all(Path(x).exists() for x in names):
+        with tarfile.open('tiny.tar.bz2') as z:
+            for m in z:
+                if m.isfile() and Path(m.name).name in names:
+                    Path(Path(m.name).name).write_bytes(z.extractfile(m).read())
+    lang=opt['language']
+    engine=sherpa_onnx.OfflineRecognizer.from_whisper(encoder=names[0],decoder=names[1],tokens=names[2],
+        language='' if lang=='auto' else lang,num_threads=threads)
+    wav=Path.cwd()/'speech.wav'
+    try:
+        ffmpeg(['-vn','-ar','16000','-ac','1','-c:a','pcm_s16le'],wav)
+        with wave.open(str(wav),'rb') as f, dst.open('w',encoding='utf8') as out:
+            while data:=f.readframes(16000*25):
+                stream=engine.create_stream()
+                stream.accept_waveform(16000,np.frombuffer(data,dtype=np.int16).astype(np.float32)/32768.)
+                engine.decode_stream(stream)
+                if stream.result.text.strip():print(stream.result.text.strip(),file=out)
+    finally:wav.unlink(missing_ok=True)
+
+def book_read():
+    import zipfile,posixpath
+    from defusedxml.ElementTree import fromstring
+    if kind=='fb2':
+        root=fromstring(src.read_bytes())
+        return '\n'.join(''.join(p.itertext()) for p in root.findall('.//{*}body//{*}p'))
+    with zipfile.ZipFile(src) as z:
+        if sum(x.file_size for x in z.infolist())>256*1024**2:raise ValueError('EPUB limit 256 MiB')
+        opf=fromstring(z.read('META-INF/container.xml')).find('.//{*}rootfile').attrib['full-path']
+        tree=fromstring(z.read(opf))
+        files={x.get('id'):x.get('href') for x in tree.findall('.//{*}manifest/{*}item')}
+        from bs4 import BeautifulSoup
+        from urllib.parse import unquote
+        parts=[]
+        for item in tree.findall('.//{*}spine/{*}itemref'):
+            name=posixpath.normpath(posixpath.join(posixpath.dirname(opf),unquote(files[item.get('idref')])))
+            body=BeautifulSoup(z.read(name).decode('utf-8-sig'),'html.parser')
+            parts.append((body.body or body).get_text('\n',strip=True))
+        return '\n'.join(parts)
+
+def book_write(text):
+    import zipfile,html,uuid
+    name=html.escape(src.stem)
+    body=''.join('<p>'+html.escape(line)+'</p>' for line in text.splitlines())
+    uid='urn:uuid:'+str(uuid.uuid4())
+    if fmt=='fb2':
+        dst.write_text(f'<?xml version="1.0" encoding="UTF-8"?><FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0"><description><title-info><genre>other</genre><author><nickname>LTK</nickname></author><book-title>{name}</book-title><lang>und</lang></title-info><document-info><author><nickname>LTK</nickname></author><date>unknown</date><id>{uid}</id><version>1.0</version></document-info></description><body><section>{body}</section></body></FictionBook>','utf8')
+        return
+    with zipfile.ZipFile(dst,'x') as z:
+        z.writestr('mimetype','application/epub+zip')
+        z.writestr('META-INF/container.xml','<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="package.opf" media-type="application/oebps-package+xml"/></rootfiles></container>')
+        z.writestr('package.opf',f'<package xmlns="http://www.idpf.org/2007/opf" version="2.0" unique-identifier="uid"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="uid">{uid}</dc:identifier><dc:title>{name}</dc:title><dc:language>und</dc:language></metadata><manifest><item id="c" href="content.xhtml" media-type="application/xhtml+xml"/><item id="toc" href="toc.ncx" media-type="application/x-dtbncx+xml"/></manifest><spine toc="toc"><itemref idref="c"/></spine></package>')
+        z.writestr('toc.ncx',f'<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><head><meta name="dtb:uid" content="{uid}"/></head><docTitle><text>{name}</text></docTitle><navMap><navPoint id="one" playOrder="1"><navLabel><text>{name}</text></navLabel><content src="content.xhtml"/></navPoint></navMap></ncx>')
+        z.writestr('content.xhtml',f'<html xmlns="http://www.w3.org/1999/xhtml"><head><title>{name}</title></head><body>{body}</body></html>',zipfile.ZIP_DEFLATED)
+
 def main():
     # dispatch
+    if kind in images and fmt=='txt':return ocr()
+    if kind in movies+audio and fmt=='txt':return speech()
+    if kind in ('epub','fb2'):return save_text(book_read())
     if fmt in ('zip','tar','tgz','7z'):return archive()
     if kind=='pdf' or (kind in images and fmt=='pdf'):return pdf_work()
     if kind in ('txt','md','htm','html','docx'):return text_doc()

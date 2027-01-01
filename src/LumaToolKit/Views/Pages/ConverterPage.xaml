@@ -52,6 +52,8 @@
        <ComboBox x:Name="Pixels" Width="94" Margin="5,0,12,0" Style="{StaticResource ModernComboBoxStyle}"/>
        <TextBlock Text="FPS" VerticalAlignment="Center"/>
        <ComboBox x:Name="Rate" Width="78" Margin="5,0,12,0" Style="{StaticResource ModernComboBoxStyle}"/>
+       <TextBlock Text="OCR / ASR" VerticalAlignment="Center"/>
+       <ComboBox x:Name="Speech" Width="85" Margin="5,0,12,0" Style="{StaticResource ModernComboBoxStyle}"/>
        <TextBlock Text="CPU" VerticalAlignment="Center"/>
        <ComboBox x:Name="Threads" Width="65" Margin="5,0" Style="{StaticResource ModernComboBoxStyle}"/>
       </WrapPanel>
