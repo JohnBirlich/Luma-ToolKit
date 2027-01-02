@@ -357,8 +357,8 @@ public static class CategoryCatalog
         }
 
         string extension = Path.GetExtension(normalized);
+        if (WindowsProgramFiles.IsPackage(extension)) return ProgramType.Installer;
         if (extension.Equals(".exe", StringComparison.OrdinalIgnoreCase) ||
-            extension.Equals(".msi", StringComparison.OrdinalIgnoreCase) ||
             extension.Equals(".bat", StringComparison.OrdinalIgnoreCase) ||
             extension.Equals(".cmd", StringComparison.OrdinalIgnoreCase))
         {

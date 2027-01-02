@@ -17,6 +17,69 @@ public sealed class ProgramScannerServiceTests : IDisposable
         _paths = new PortablePathService(launcherDir);
     }
 
+    [Theory]
+    [InlineData(".MSI")]
+    [InlineData(".MsIx")]
+    [InlineData(".MSIXBUNDLE")]
+    [InlineData(".AppInstaller")]
+    [InlineData(".appx")]
+    [InlineData(".appxbundle")]
+    public void WindowsPackages_AreVisibleInPickerScanCatalogAndAvailability(string extension)
+    {
+        Assert.Contains("*" + extension.ToLowerInvariant(),
+            LumaToolKit.Core.Utilities.WindowsProgramFiles.PickerPattern.Split(';'));
+        string app = Path.Combine(_paths.ProgramsDirectory, extension == ".MSI" ? "Other" : "Diagnostics", "Sample");
+        string file = Path.Combine(app, "Sample" + extension);
+        Directory.CreateDirectory(app);
+        File.WriteAllText(file, "inert fixture");
+        var scanner = new ProgramScannerService(_paths);
+        var found = Assert.Single(scanner.ScanProgramsDirectory([]));
+        Assert.Equal(ProgramType.Installer, found.SuggestedProgramType);
+        Assert.Equal(file, found.FullPath);
+        var entry = Assert.Single(ProgramsFolderCatalog.DiscoverUnregisteredFolders(
+            _paths.ProgramsDirectory, [], _paths.TryResolvePath, path => _paths.ToPortablePath(path).Path));
+        Assert.Equal(ProgramType.Installer, entry.ParsedProgramType);
+        var availability = new AppAvailabilityService(_paths);
+        Assert.Equal(file, availability.Inspect(entry, false).InstallerExecutablePath);
+        Assert.Empty(scanner.ScanProgramsDirectory([entry]));
+        string folder = Directory.CreateDirectory(Path.Combine(app, "Installer")).FullName;
+        string nested = Path.Combine(folder, Path.GetFileName(file));
+        File.Move(file, nested);
+        Directory.CreateDirectory(Path.Combine(app, "Portable"));
+        entry = Assert.Single(ProgramsFolderCatalog.DiscoverUnregisteredFolders(
+            _paths.ProgramsDirectory, [], _paths.TryResolvePath, path => _paths.ToPortablePath(path).Path));
+        Assert.Equal(ProgramType.Installer, entry.ParsedProgramType);
+        File.WriteAllText(Path.Combine(folder, "Runtime.exe"), "inert fixture");
+        Assert.Equal(nested, availability.Inspect(entry, false).InstallerExecutablePath);
+        File.WriteAllText(Path.Combine(folder, "Sample.exe"), "inert fixture");
+        Assert.False(availability.Inspect(entry, false).IsPrimaryAvailable);
+        var diagnostics = new UsbCatalogDiagnostics(_paths);
+        var ambiguous = Assert.Single(diagnostics.Scan([entry], false).Matches);
+        Assert.Equal(UsbMatchState.NeedsSelection, ambiguous.State);
+        Assert.Contains(ambiguous.Candidates, c => c.FullPath == nested);
+
+        // A saved entry has its own ID. Diagnostics rebuilds folder-* entries from disk.
+        entry.Id = "user-sample";
+        entry.MainExecutable = _paths.ToPortablePath(nested).Path;
+        Assert.Equal(nested, availability.Inspect(entry, false).ResolvedPrimaryExecutable);
+        var row = Assert.Single(diagnostics.Scan([entry], false).Matches);
+        Assert.Equal(UsbMatchState.Exact, row.State);
+        File.Delete(nested);
+        Assert.False(availability.Inspect(entry, false).IsPrimaryAvailable);
+        var replacement = Assert.Single(diagnostics.Scan([entry], false).Matches);
+        Assert.Equal(UsbMatchState.NeedsSelection, replacement.State);
+        Assert.Contains(replacement.Candidates, c => c.FullPath.EndsWith("Sample.exe"));
+    }
+
+    [Fact]
+    public void PackageDiscovery_DoesNotIncludeShortcutsScriptsOrPartialFiles()
+    {
+        string folder = Directory.CreateDirectory(Path.Combine(_paths.ProgramsDirectory, "Diagnostics", "Demo", "Installer")).FullName;
+        foreach (var ext in new[] { ".appinstaller.tmp", ".msi.part", ".lnk", ".cmd", ".dll", ".url" })
+            File.WriteAllText(Path.Combine(folder, "Demo" + ext), "inert fixture");
+        Assert.Empty(new ProgramScannerService(_paths).ScanProgramsDirectory([]));
+    }
+
     [Fact]
     public void ScanProgramsDirectory_FindsNewExesAndSkipsRegisteredAndHelpers()
     {

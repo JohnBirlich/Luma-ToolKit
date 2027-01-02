@@ -1,3 +1,4 @@
+using LumaToolKit.Core.Utilities;
 using System.Diagnostics;
 using System.Linq;
 using LumaToolKit.Core.Models;
@@ -9,11 +10,6 @@ namespace LumaToolKit.Core.Services;
 /// </summary>
 public sealed class AppAvailabilityService : IAppAvailabilityService
 {
-    private static readonly HashSet<string> SupportedExtensions = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ".exe", ".msi", ".msix", ".bat", ".cmd"
-    };
-
     private static readonly string[] IgnoredHelperNames =
     [
         "unins000", "uninst", "uninstall", "crashpad", "crashreporter",
@@ -94,7 +90,7 @@ public sealed class AppAvailabilityService : IAppAvailabilityService
         bool configuredInstaller = string.Equals(configuredLeaf, "Installer", StringComparison.OrdinalIgnoreCase);
         bool configuredPortable = string.Equals(configuredLeaf, "Portable", StringComparison.OrdinalIgnoreCase);
         bool configuredPackage = string.Equals(configuredLeaf, "Package", StringComparison.OrdinalIgnoreCase);
-        string? expectedName = configuredFile is null ? null : Path.GetFileNameWithoutExtension(configuredFile);
+        string? expectedName = configuredFile is null ? null : Path.GetFileName(configuredFile);
 
         string? explicitFile = resolvedMainExe is not null && File.Exists(resolvedMainExe)
             ? resolvedMainExe
@@ -198,7 +194,7 @@ public sealed class AppAvailabilityService : IAppAvailabilityService
                     if (expected is not null)
                         variantFolder = Path.GetDirectoryName(expected) ?? variantFolder;
                     vFile = FindBestExecutableInFolder(variantFolder, vType == ProgramType.Installer, 2,
-                        expected is null ? null : Path.GetFileNameWithoutExtension(expected));
+                        expected is null ? null : Path.GetFileName(expected));
                 }
             }
 
@@ -442,7 +438,7 @@ public sealed class AppAvailabilityService : IAppAvailabilityService
             }
 
             string ext = Path.GetExtension(resolvedPath);
-            if (!string.IsNullOrEmpty(ext) && SupportedExtensions.Contains(ext))
+            if (!string.IsNullOrEmpty(ext) && WindowsProgramFiles.IsLauncher(ext))
             {
                 string? dir = Path.GetDirectoryName(resolvedPath);
                 return UnwrapStorageSubfolder(dir);
@@ -514,7 +510,7 @@ public sealed class AppAvailabilityService : IAppAvailabilityService
             foreach (string file in Directory.EnumerateFiles(dir))
             {
                 string ext = Path.GetExtension(file);
-                if (!SupportedExtensions.Contains(ext))
+                if (!WindowsProgramFiles.IsLauncher(ext))
                 {
                     continue;
                 }
@@ -547,7 +543,7 @@ public sealed class AppAvailabilityService : IAppAvailabilityService
     }
 
     private static bool IsExecutablePath(string? path) =>
-        !string.IsNullOrWhiteSpace(path) && SupportedExtensions.Contains(Path.GetExtension(path));
+        !string.IsNullOrWhiteSpace(path) && WindowsProgramFiles.IsLauncher(Path.GetExtension(path));
 
     private string? FindBestExecutableInFolder(string folder, bool preferInstaller, int maxDepth, string? expectedName = null,
         string? discoveredPortableName = null, string? discoveredInstallerName = null)
@@ -556,6 +552,10 @@ public sealed class AppAvailabilityService : IAppAvailabilityService
         CollectCandidateFiles(folder, 0, maxDepth, candidates);
         if (!string.IsNullOrWhiteSpace(expectedName))
         {
+            // A replacement must keep the configured launch mechanism and argument semantics.
+            string extension = Path.GetExtension(expectedName);
+            candidates.RemoveAll(c => !Path.GetExtension(c).Equals(extension, StringComparison.OrdinalIgnoreCase));
+            expectedName = Path.GetFileNameWithoutExtension(expectedName);
             string key = IdentityStem(expectedName);
             // Common unqualified setup names require an exact explicitly declared alias.
             bool canMatchStem = key.Length >= 3 && key is not ("setup" or "install" or "installer" or "app" or "update");
@@ -578,21 +578,21 @@ public sealed class AppAvailabilityService : IAppAvailabilityService
             {
                 // Keep the existing unique top-level file behaviour. A sole nested
                 // helper must not become the primary if the real EXE is removed.
-                return direct.Length == 1 || MatchesPortableFolderIdentity(discoveredPortableName, candidates[0])
+                return direct.Length == 1 || MatchesFolderIdentity(discoveredPortableName, candidates[0])
                     ? candidates[0] : null;
             }
-            if (direct.Length == 1 && MatchesPortableFolderIdentity(discoveredPortableName, direct[0]))
+            if (direct.Length == 1 && MatchesFolderIdentity(discoveredPortableName, direct[0]))
                 return direct[0];
             return null;
         }
 
         // A discovered installer folder may contain runtime helpers. Prefer one exact
-        // top-level app-name EXE, never a helper or a merely similar branded filename.
+        // top-level app-name executable or installer, never a helper or a merely similar branded filename.
         if (discoveredInstallerName is not null && string.IsNullOrWhiteSpace(expectedName))
         {
             var matching = candidates.Where(c => string.Equals(Path.GetDirectoryName(c), folder,
                 OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal) &&
-                MatchesPortableFolderIdentity(discoveredInstallerName, c)).ToArray();
+                MatchesFolderIdentity(discoveredInstallerName, c, installer: true)).ToArray();
             if (matching.Length == 1) return matching[0];
             if (candidates.Count == 1 && string.Equals(Path.GetDirectoryName(candidates[0]), folder,
                 OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
@@ -603,14 +603,16 @@ public sealed class AppAvailabilityService : IAppAvailabilityService
         return candidates.Count == 1 ? candidates[0] : null;
     }
 
-    private static bool MatchesPortableFolderIdentity(string appName, string file)
+    private static bool MatchesFolderIdentity(string appName, string file, bool installer = false)
     {
-        if (!Path.GetExtension(file).Equals(".exe", StringComparison.OrdinalIgnoreCase)) return false;
+        string ext = Path.GetExtension(file);
+        if (!ext.Equals(".exe", StringComparison.OrdinalIgnoreCase) &&
+            !(installer && WindowsProgramFiles.IsPackage(ext))) return false;
         static string Key(string value) => new(value.Where(c => !char.IsWhiteSpace(c) && c is not ('-' or '_' or '.')).ToArray());
         string app = Key(appName);
         string executable = Key(Path.GetFileNameWithoutExtension(file));
         if (app.Length < 3) return false;
-        return new[] { "", "x64", "win64", "portable", "portablex64", "x64portable" }
+        return (installer ? new[] { "", "x64", "win64" } : new[] { "", "x64", "win64", "portable", "portablex64", "x64portable" })
             .Any(suffix => executable.Equals(app + suffix, StringComparison.OrdinalIgnoreCase));
     }
 
@@ -680,7 +682,7 @@ public sealed class AppAvailabilityService : IAppAvailabilityService
             if (!Directory.Exists(dir) || (File.GetAttributes(dir) & FileAttributes.ReparsePoint) != 0) return;
             foreach (string file in Directory.EnumerateFiles(dir))
             {
-                if (!SupportedExtensions.Contains(Path.GetExtension(file)) ||
+                if (!WindowsProgramFiles.IsLauncher(Path.GetExtension(file)) ||
                     IsIgnoredHelper(Path.GetFileNameWithoutExtension(file))) continue;
                 if ((File.GetAttributes(file) & FileAttributes.ReparsePoint) == 0) results.Add(file);
             }

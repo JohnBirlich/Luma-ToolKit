@@ -1,3 +1,4 @@
+using LumaToolKit.Core.Utilities;
 using System.Security.Cryptography;
 using LumaToolKit.Core.Models;
 
@@ -54,7 +55,6 @@ public sealed record UsbDiagnosticReport(string ProgramsRoot, int FileCount, int
 public sealed class UsbCatalogDiagnostics
 {
     private static readonly StringComparer Paths = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
-    private static readonly HashSet<string> Executables = new(StringComparer.OrdinalIgnoreCase) { ".exe", ".msi", ".msix" };
     private static readonly HashSet<string> KnownLeaves = new(StringComparer.OrdinalIgnoreCase) { "Installer", "Portable", "Package" };
     private readonly IPathService _paths;
     private readonly IAppAvailabilityService _availability;
@@ -405,7 +405,7 @@ public sealed class UsbCatalogDiagnostics
         {
             if (!Directory.Exists(directory) || !IsUnlinkedPath(directory)) return false;
             return Directory.EnumerateFiles(directory).Any(file =>
-                Executables.Contains(Path.GetExtension(file)) && IsOfficeUpdate(file) &&
+                WindowsProgramFiles.IsApplication(Path.GetExtension(file)) && IsOfficeUpdate(file) &&
                 IsUnlinkedPath(file) && new FileInfo(file).Length > 0);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
@@ -437,7 +437,7 @@ public sealed class UsbCatalogDiagnostics
         string extension = Path.GetExtension(candidate);
         bool explicitlySelectableScript = IsDerived(entry) && entry.ParsedProgramType == ProgramType.Portable &&
             (extension.Equals(".bat", StringComparison.OrdinalIgnoreCase) || extension.Equals(".cmd", StringComparison.OrdinalIgnoreCase));
-        if (!Executables.Contains(extension) && !explicitlySelectableScript) return false;
+        if (!WindowsProgramFiles.IsApplication(extension) && !explicitlySelectableScript) return false;
         // A transient discovery may be promoted only from its own application folder.
         if (IsDerived(entry) && !Paths.Equals(literal, app)) return false;
         if (entry.Id.Equals("office-pro-plus", StringComparison.OrdinalIgnoreCase) && IsOfficeUpdate(candidate)) return false;
@@ -451,7 +451,7 @@ public sealed class UsbCatalogDiagnostics
             return parts.Length == 2 && Paths.Equals(parts[0], expected[0]);
         string leaf = entry.ParsedProgramType.ToString();
         // For a direct-root configured file, do not silently cross to another storage variant.
-        return expected.Length == 1 && Executables.Contains(Path.GetExtension(literal))
+        return expected.Length == 1 && WindowsProgramFiles.IsApplication(Path.GetExtension(literal))
             ? parts.Length == 1 : parts.Length == 1 || (parts.Length == 2 && Paths.Equals(parts[0], leaf));
     }
     private static bool IsOfficeUpdate(string path) => System.Text.RegularExpressions.Regex.IsMatch(

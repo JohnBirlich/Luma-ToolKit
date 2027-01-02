@@ -95,7 +95,7 @@ public sealed class ZipInstallStaging : IDisposable
     {
         ".exe", ".msi", ".dll", ".com", ".scr", ".cpl", ".ocx", ".sys", ".drv", ".efi",
         ".msp", ".ps1", ".psm1", ".cmd", ".bat", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh",
-        ".lnk", ".hta", ".appx", ".msix", ".appxbundle", ".msixbundle"
+        ".lnk", ".hta", ".appx", ".msix", ".appxbundle", ".msixbundle", ".appinstaller"
     };
 
     public static bool ArchiveHashRejected(FileVerificationResult result) =>

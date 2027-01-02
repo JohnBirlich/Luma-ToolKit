@@ -131,7 +131,7 @@
                 </Border>
 
                 <!-- Main Executable Path with Browse -->
-                <TextBlock Text="Главный исполняемый файл (относительный путь EXE / MSI / BAT)" Style="{StaticResource FieldLabelStyle}" />
+                <TextBlock Text="Основной файл приложения или установщика (относительный путь)" Style="{StaticResource FieldLabelStyle}" />
                 <Grid Margin="0,0,0,6">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
@@ -172,7 +172,7 @@
                                  Text="{Binding PathText, UpdateSourceTrigger=PropertyChanged}" />
                     </StackPanel>
                     <StackPanel Grid.Column="2">
-                        <TextBlock Text="Рабочая папка (пусто = папка EXE)" Style="{StaticResource FieldLabelStyle}" />
+                        <TextBlock Text="Рабочая папка (пусто = папка файла)" Style="{StaticResource FieldLabelStyle}" />
                         <TextBox Style="{StaticResource ModernTextBoxStyle}" FontFamily="{StaticResource AppMonoFontFamily}" FontSize="11"
                                  Text="{Binding WorkingDirectoryText, UpdateSourceTrigger=PropertyChanged}" />
                     </StackPanel>
@@ -253,7 +253,7 @@
                                     <TextBox Style="{StaticResource ModernTextBoxStyle}" Text="{Binding SecondaryLabel, UpdateSourceTrigger=PropertyChanged}" />
                                 </StackPanel>
                             </Grid>
-                            <TextBlock Text="Главный EXE/MSI для второго варианта (относительный путь)" Style="{StaticResource FieldLabelStyle}" Margin="0,8,0,4" />
+                            <TextBlock Text="Основной файл второго варианта (относительный путь)" Style="{StaticResource FieldLabelStyle}" Margin="0,8,0,4" />
                             <TextBox Style="{StaticResource ModernTextBoxStyle}" FontFamily="{StaticResource AppMonoFontFamily}" FontSize="11"
                                      Text="{Binding SecondaryMainExecutableText, UpdateSourceTrigger=PropertyChanged}" />
                             <TextBlock Text="Папка/путь второго варианта (опционально)" Style="{StaticResource FieldLabelStyle}" Margin="0,8,0,4" />

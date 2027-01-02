@@ -565,8 +565,8 @@ public sealed class ProgramsStructureService : IProgramsStructureService
                 // Include all supported launcher file types; notes and DLLs alone are not launchable.
                 bool hasExecutable = Directory.EnumerateFiles(appDirectory, "*", new EnumerationOptions
                     { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint })
-                    .Any(file => new[] { ".exe", ".msi", ".msix", ".bat", ".cmd", ".ps1" }
-                        .Contains(Path.GetExtension(file), StringComparer.OrdinalIgnoreCase));
+                    .Any(file => WindowsProgramFiles.IsLauncher(Path.GetExtension(file)) ||
+                        Path.GetExtension(file).Equals(".ps1", StringComparison.OrdinalIgnoreCase));
                 if (!hasExecutable)
                 {
                     result.Add(Path.GetRelativePath(rootDirectory, appDirectory).Replace('\\', '/'));

@@ -17,11 +17,6 @@ public static class ProgramsFolderCatalog
         "Installer", "Portable", "Package"
     };
 
-    private static readonly HashSet<string> ExecutableExtensions = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ".exe", ".msi", ".msix", ".bat", ".cmd"
-    };
-
     public static IReadOnlyList<AppEntry> DiscoverUnregisteredFolders(
         string programsDirectory,
         IEnumerable<AppEntry> registeredEntries,
@@ -49,7 +44,7 @@ public static class ProgramsFolderCatalog
             string candidate = Path.GetFullPath(resolved);
             RegisterDeclaredStockFolder(root, configuredPath, candidate, registeredFolders);
             if (File.Exists(candidate) ||
-                (!Directory.Exists(candidate) && ExecutableExtensions.Contains(Path.GetExtension(candidate))))
+                (!Directory.Exists(candidate) && WindowsProgramFiles.IsLauncher(Path.GetExtension(candidate))))
             {
                 candidate = Path.GetDirectoryName(candidate) ?? candidate;
             }
@@ -96,6 +91,32 @@ public static class ProgramsFolderCatalog
                     : children.Contains("Installer") ? nameof(ProgramType.Installer)
                     : children.Contains("Package") ? nameof(ProgramType.Package)
                     : nameof(ProgramType.Portable);
+
+                // An empty Portable placeholder must not mask a populated Installer folder.
+                if (children.Contains("Portable") && children.Contains("Installer"))
+                {
+                    try
+                    {
+                        if (!Directory.EnumerateFileSystemEntries(Path.Combine(fullAppDirectory, "Portable"), "*", SafeDirectories()).Any() &&
+                            Directory.EnumerateFiles(Path.Combine(fullAppDirectory, "Installer"), "*", SafeDirectories())
+                                .Any(file => WindowsProgramFiles.IsApplication(Path.GetExtension(file))))
+                            programType = nameof(ProgramType.Installer);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                }
+
+                // A single package in the program root needs no Installer subfolder.
+                if (programType == nameof(ProgramType.Portable) && !children.Contains("Portable"))
+                {
+                    try
+                    {
+                        var files = Directory.EnumerateFiles(fullAppDirectory, "*", SafeDirectories())
+                            .Where(file => WindowsProgramFiles.IsLauncher(Path.GetExtension(file))).Take(2).ToArray();
+                        if (files.Length == 1 && WindowsProgramFiles.IsPackage(Path.GetExtension(files[0])))
+                            programType = nameof(ProgramType.Installer);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                }
 
                 string name = Path.GetFileName(fullAppDirectory) ?? string.Empty;
                 string id = CreateStableId(categoryKey, name, Path.GetRelativePath(root, fullAppDirectory));

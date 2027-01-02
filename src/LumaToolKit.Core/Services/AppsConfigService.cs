@@ -25,11 +25,6 @@ public sealed class AppsConfigService : IAppsConfigService
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
     };
 
-    private static readonly HashSet<string> ExecutableExtensions = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ".exe", ".msi", ".msix", ".bat", ".cmd", ".ps1", ".com"
-    };
-
     private readonly IPathService _paths;
     private readonly ILoggerService _logger;
     private bool _requiresMigrationBackup;
@@ -403,7 +398,8 @@ public sealed class AppsConfigService : IAppsConfigService
         }
 
         string ext = Path.GetExtension(path);
-        return !string.IsNullOrEmpty(ext) && ExecutableExtensions.Contains(ext);
+        return WindowsProgramFiles.IsLauncher(ext) || ext.Equals(".ps1", StringComparison.OrdinalIgnoreCase) ||
+            ext.Equals(".com", StringComparison.OrdinalIgnoreCase);
     }
 
     private static string NormalizeRelativeSlashes(string? raw)

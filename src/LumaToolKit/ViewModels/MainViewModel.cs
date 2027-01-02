@@ -2198,6 +2198,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         if (SaveAppsConfig(out string? err))
         {
+            RemoveImportedPreviews([card]);
             _logger.Info("Catalog", $"Добавлена программа «{created.Name}» ({created.ProgramType}): {created.EffectiveExecutablePath}");
             RebuildProfileViews();
             ApplyManageFilter();
@@ -2283,10 +2284,26 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    // Retire only the matching transient card, and only after the new entry was saved.
+    private void RemoveImportedPreviews(IEnumerable<AppCardViewModel> imported)
+    {
+        var roots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var card in imported)
+        {
+            string? path = _paths.TryResolvePath(card.Entry.Path);
+            if (path is null) continue;
+            if (File.Exists(path)) path = Path.GetDirectoryName(path);
+            if (path is not null) roots.Add(Path.TrimEndingDirectorySeparator(path));
+        }
+        _allCards.RemoveAll(c => c.IsFolderDerived && _paths.TryResolvePath(c.Entry.Path) is string folder &&
+            roots.Contains(Path.TrimEndingDirectorySeparator(folder)));
+    }
+
     private void ScanForPrograms()
     {
         if (!CanStartStorageOperation()) return;
-        var existing = _allCards.Select(c => c.Entry).ToArray();
+        // Folder previews have not been saved to apps.json and must remain importable.
+        var existing = _allCards.Where(c => !c.IsFolderDerived).Select(c => c.Entry).ToArray();
         IReadOnlyList<AppEntry>? selected = _dialogs.ShowScanPrograms(existing);
         if (selected is null || selected.Count == 0 || !CanStartStorageOperation()) return;
 
@@ -2303,6 +2320,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         if (SaveAppsConfig(out string? err))
         {
+            RemoveImportedPreviews(addedCards);
             _logger.Info("Scanner", $"Импортировано программ из Programs/: {addedCards.Count}.");
             RebuildProfileViews();
             ApplyManageFilter();
