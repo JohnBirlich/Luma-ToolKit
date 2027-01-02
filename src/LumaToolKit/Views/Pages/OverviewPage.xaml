@@ -81,7 +81,7 @@
                     <StackPanel>
                         <TextBlock Text="УСТАНОВЩИКИ" Foreground="{DynamicResource BrushTextSubtle}" FontSize="10" FontWeight="Bold" />
                         <TextBlock Text="{Binding ProfileInstallerCount}" Foreground="{DynamicResource BrushPurpleSoft}" FontSize="26" FontWeight="Bold" Margin="0,4,0,2" />
-                        <TextBlock Text="EXE/MSI найдено" Foreground="{DynamicResource BrushTextMuted}" FontSize="10.5" />
+                        <TextBlock Text="Установщиков найдено" Foreground="{DynamicResource BrushTextMuted}" FontSize="10.5" />
                     </StackPanel>
                 </Border>
                 <Border Style="{StaticResource StatCardBorderStyle}" Margin="5,0">

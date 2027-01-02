@@ -5,7 +5,7 @@ using LumaToolKit.Core.Utilities;
 namespace LumaToolKit.Core.Services;
 
 /// <summary>
-/// Passively enumerates .exe / .msi files inside ../Programs/ (skipping uninstallers, crash reporters,
+/// Passively enumerates Windows applications and installer packages inside ../Programs/ (skipping uninstallers, crash reporters,
 /// updaters, and redistributable helpers).
 /// Scans only the canonical physical layout Programs/{Category}/{ProgramName}/{Installer|Portable|Package}/...
 /// (a directly stored executable under the application folder is also recognized for legacy catalog entries).
@@ -55,12 +55,6 @@ public sealed class ProgramScannerService : IProgramScannerService
         "logs",
         "temp",
         "tmp"
-    };
-
-    private static readonly HashSet<string> ScannedExtensions = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ".exe",
-        ".msi"
     };
 
     private readonly IPathService _paths;
@@ -154,7 +148,7 @@ public sealed class ProgramScannerService : IProgramScannerService
             string description = !string.IsNullOrWhiteSpace(metaDesc)
                 ? metaDesc
                 : options.Count > 1
-                    ? $"Найдено исполняемых файлов: {options.Count} (выберите главный EXE)"
+                    ? $"Найдено файлов: {options.Count} (выберите основной)"
                     : string.Empty;
 
             grouped.Add(new DiscoveredExecutable(
@@ -192,7 +186,7 @@ public sealed class ProgramScannerService : IProgramScannerService
 
         string normalized = TrimEnd(resolved);
         string ext = Path.GetExtension(normalized);
-        bool isExecutable = !string.IsNullOrEmpty(ext) && ScannedExtensions.Contains(ext);
+        bool isExecutable = !string.IsNullOrEmpty(ext) && WindowsProgramFiles.IsApplication(ext);
         if (isExecutable)
         {
             existingFiles.Add(normalized);
@@ -260,7 +254,7 @@ public sealed class ProgramScannerService : IProgramScannerService
             foreach (string file in Directory.EnumerateFiles(directory, "*", SearchOption.TopDirectoryOnly))
             {
                 string ext = Path.GetExtension(file);
-                if (!ScannedExtensions.Contains(ext))
+                if (!WindowsProgramFiles.IsApplication(ext))
                 {
                     continue;
                 }

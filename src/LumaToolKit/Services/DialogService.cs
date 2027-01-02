@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using LumaToolKit.Core.Models;
+using LumaToolKit.Core.Utilities;
 using LumaToolKit.Core.Services;
 using LumaToolKit.ViewModels;
 using LumaToolKit.Views.Dialogs;
@@ -46,8 +47,10 @@ public sealed class DialogService : IDialogService
     {
         var dialog = new OpenFileDialog
         {
-            Title = "Выберите исполняемый файл или установщик",
-            Filter = "Приложения и установщики (*.exe;*.msi)|*.exe;*.msi|Скрипты (*.bat;*.cmd)|*.bat;*.cmd|Все файлы (*.*)|*.*",
+            Title = LocalizationService.IsEnglish ? "Select an application or installer" : "Выберите приложение или установщик",
+            Filter = LocalizationService.IsEnglish
+                ? $"Applications and installers|{WindowsProgramFiles.PickerPattern}|Scripts|*.bat;*.cmd|All files|*.*"
+                : $"Приложения и установщики|{WindowsProgramFiles.PickerPattern}|Скрипты|*.bat;*.cmd|Все файлы|*.*",
             CheckFileExists = true,
             CheckPathExists = true,
             Multiselect = false,

@@ -17,12 +17,51 @@ public partial class ConverterPage : UserControl
     CancellationTokenSource? _work;
     string? _folder, _last;
     bool _paused, _closing;
+    int? _completed;
     ConversionEngine? _session;
 
     public sealed class Job(string path) : INotifyPropertyChanged
     {
         public string Path => path;
         public string Name => System.IO.Path.GetFileName(path);
+        public string Extension { get; } = ConversionEngine.Extension(path).ToUpperInvariant();
+        public string SizeLabel { get; } = ReadSize(path);
+        static string ReadSize(string file)
+        {
+            try
+            {
+                double size = new FileInfo(file).Length;
+                string[] units = ["B", "KiB", "MiB", "GiB", "TiB"];
+                int i = 0;
+                while (size >= 1024 && i < units.Length - 1) { size /= 1024; i++; }
+                return $"{size:0.#} {units[i]}";
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return ""; }
+        }
+        (string Color, string Icon) Badge => Extension switch
+        {
+            "PNG" or "JPG" or "JPEG" or "WEBP" or "HEIC" or "HEIF" or "GIF" or "BMP" or "TIF" or "TIFF" or "AVIF" or "PSD" or "ICO" or "TGA" or "DDS" => ("#087F83", ""),
+            "MP4" or "MOV" or "MKV" or "AVI" or "WEBM" or "FLV" or "WMV" or "MPEG" or "TS" or "M4V" => ("#7050BF", ""),
+            "MP3" or "WAV" or "AAC" or "OGG" or "OPUS" or "FLAC" or "M4A" or "WMA" => ("#AF387C", ""),
+            "CSV" or "TSV" or "XLSX" or "XLS" or "JSON" => ("#17784D", ""),
+            "ZIP" or "7Z" or "RAR" or "TAR" or "GZ" => ("#A65B09", ""),
+            "STL" or "FBX" or "OBJ" or "GLB" or "PLY" or "OFF" => ("#4654AE", ""),
+            "PDF" => ("#BE4153", ""),
+            _ => ("#2563AB", "")
+        };
+        public string Tile => Badge.Color;
+        public string Glyph => Badge.Icon;
+        public string RemoveLabel => T("Убрать из очереди", "Remove from queue");
+        public string BatchTarget { get; private set; } = "";
+        public Visibility Picker => BatchTarget.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        public void SetMode(string operation)
+        {
+            BatchTarget = operation switch { "standard" => "", "merge" => "PDF", _ => "ZIP" };
+            foreach (var name in new[] { nameof(BatchTarget), nameof(Picker), nameof(RemoveLabel), nameof(Caption) })
+                PropertyChanged?.Invoke(this, new(name));
+        }
+        public string Caption => Status == "—" ? T("В очереди", "Queued") : Status;
+        public string State { get; set; } = "Idle";
         public string[] Targets { get; } = ConversionEngine.Targets(path);
         public string Target { get; set; } = ConversionEngine.Targets(path).First(x => x != ConversionEngine.Extension(path));
         public event PropertyChangedEventHandler? PropertyChanged;
@@ -30,7 +69,7 @@ public partial class ConverterPage : UserControl
         public string Status
         {
             get => _status;
-            set { _status = value; PropertyChanged?.Invoke(this,new(nameof(Status))); }
+            set { _status = value; PropertyChanged?.Invoke(this,new(nameof(Status))); PropertyChanged?.Invoke(this,new(nameof(State))); PropertyChanged?.Invoke(this,new(nameof(Caption))); }
         }
         public string? Result { get; set; }
     }
@@ -38,7 +77,13 @@ public partial class ConverterPage : UserControl
     {
         InitializeComponent();
         Queue.ItemsSource = _jobs;
-        _jobs.CollectionChanged += (_,_) => SyncTargets();
+        _jobs.CollectionChanged += (_,_) =>
+        {
+            _completed = null;
+            Progress.Value = 0;
+            Status.Text = "";
+            SyncTargets();
+        };
         Speech.ItemsSource = new[] {"auto","ru","en"};
         Speech.SelectedIndex=0;
         Pixels.ItemsSource = new[] {0,320,640,1024,1280,1920,2560,3840};
@@ -68,8 +113,13 @@ public partial class ConverterPage : UserControl
     }
     void TranslatePage()
     {
-        Hint.Text = T("Перетащите файлы сюда и выберите формат в каждой строке. Ноль сохраняет исходный размер или FPS. Оригиналы остаются на месте.",
-            "Drop files here and choose a format per row. Zero keeps original size or FPS. Originals are preserved.");
+        if (_completed is int count) ShowSummary(count);
+        Hint.Text = T("Перетащите файлы сюда. Оригиналы сохранятся.", "Drop files here. Originals are preserved.");
+        QueueTitle.Text = T("Очередь", "Queue");
+        SettingsTitle.Text = T("Параметры результата", "Output settings");
+        DropTitle.Text = T("Перетащите файлы или нажмите «Добавить файлы»", "Drop files here or choose Add files");
+        Advanced.Header = T("Качество, размер и ускорение", "Quality, size and acceleration");
+        ZeroHint.Text = T("Ноль сохраняет исходную ширину или FPS.", "Zero keeps the original width or FPS.");
         int previous = Math.Max(0,Mode.SelectedIndex);
         Mode.ItemsSource = new[] {T("Формат для каждого файла","Per-file conversion"),
             T("Объединить PDF или изображения","Merge PDFs or images"),
@@ -81,7 +131,6 @@ public partial class ConverterPage : UserControl
         Prefix.Tag=T("Префикс результата","Output prefix");
         UseCommon.Content=T("Для всех","Apply to all");
         Add.Content=T("＋ Добавить файлы","＋ Add files");
-        Remove.Content=T("Убрать","Remove");
         Clear.Content=T("Очистить","Clear");
         Folder.Content=T("Папка результата","Output folder");
         Destination.Text=_folder ?? T("Рядом с оригиналом","Beside each original");
@@ -93,11 +142,19 @@ public partial class ConverterPage : UserControl
         WidthText.Text=T("Ширина","Width");
         Hardware.Content=T("Ускорение H.264 с возвратом к CPU","H.264 acceleration with CPU fallback");
         Strip.Content=T("Убирать метаданные медиа","Strip media metadata");
-        Modules.Content=T("Модули","Modules");
+        Modules.Content=T("Проверить модули","Check modules");
         InstallAll.Content=T("Загрузить все модули","Download all modules");
         bool offline=File.Exists(System.IO.Path.Combine(AppContext.BaseDirectory,"Modules","Offline.flag"));
+        ModuleHint.Text = offline
+            ? T("Движки из папки Modules работают без интернета.", "Engines in the Modules folder work offline.")
+            : T("Нужные модули загружаются с вашего разрешения.", "Modules download with your permission.");
         Edition.Text=offline ? "LTK Offline" : "LTK Full";
         InstallAll.Visibility=offline ? Visibility.Collapsed : Visibility.Visible;
+    }
+    void ShowSummary(int done)
+    {
+        _completed = done;
+        Status.Text=T($"Готово {done} из {_jobs.Count}",$"Completed {done} of {_jobs.Count}");
     }
     string Operation => Mode.SelectedIndex switch {1=>"merge",2=>"split",3=>"frames",4=>"pack",_=>"standard"};
     void SyncTargets()
@@ -118,6 +175,7 @@ public partial class ConverterPage : UserControl
     {
         if(UseCommon==null)return;
         UseCommon.IsEnabled=Common.IsEnabled=Operation=="standard";
+        foreach (var job in _jobs) job.SetMode(Operation);
         SyncTargets();
         ModeHelp.Text=Operation switch
         {
@@ -138,8 +196,11 @@ public partial class ConverterPage : UserControl
         {
             if (!File.Exists(path) || !ConversionEngine.Targets(path).Any(x=>x!=ConversionEngine.Extension(path)) ||
                 _jobs.Any(j=>string.Equals(path,j.Path,StringComparison.OrdinalIgnoreCase))) { skipped++;continue; }
-            _jobs.Add(new Job(path));
+            var job = new Job(path);
+            job.SetMode(Operation);
+            _jobs.Add(job);
         }
+        _completed = null;
         Status.Text=T($"В очереди {_jobs.Count} · Пропущено {skipped}",$"Queued {_jobs.Count} · Skipped {skipped}");
     }
     void AddClick(object sender,RoutedEventArgs e)
@@ -157,7 +218,7 @@ public partial class ConverterPage : UserControl
         if(e.Data.GetData(DataFormats.FileDrop) is string[] files) AddPaths(files);
         e.Handled=true;
     }
-    void RemoveClick(object sender,RoutedEventArgs e) { if(Queue.SelectedItem is Job j)_jobs.Remove(j); }
+    void RemoveClick(object sender,RoutedEventArgs e) { if (_work == null && sender is Button { DataContext: Job j }) _jobs.Remove(j); }
     void ClearClick(object sender,RoutedEventArgs e) { _jobs.Clear();Status.Text="";Progress.Value=0; }
     void FolderClick(object sender,RoutedEventArgs e)
     {
@@ -198,6 +259,7 @@ public partial class ConverterPage : UserControl
         using var cts=new CancellationTokenSource();
         _work=cts;
         var token=cts.Token;
+        _completed = null;
         Controls.IsEnabled=Run.IsEnabled=InstallAll.IsEnabled=false;
         Cancel.IsEnabled=true;Pause.IsEnabled=!all;
         Progress.IsIndeterminate=true;
@@ -233,7 +295,7 @@ public partial class ConverterPage : UserControl
                 (int)Threads.SelectedItem,Hardware.IsChecked==true,Strip.IsChecked==true,(string)Speech.SelectedItem,mode,prefix);
             Progress.IsIndeterminate=false;Progress.Maximum=_jobs.Count;Progress.Value=0;
             int done=0;
-            foreach(var item in _jobs) { item.Status="—";item.Result=null; }
+            foreach(var item in _jobs) { item.Result=null;item.State="Idle";item.Status="—"; }
             foreach(var job in _jobs)
             {
                 while(_paused)await Task.Delay(150,token);
@@ -248,17 +310,17 @@ public partial class ConverterPage : UserControl
                     if(combine)
                     {
                         _last=dest;
-                        foreach(var item in _jobs){item.Result=output;item.Status="✓ "+System.IO.Path.GetFileName(output);}
+                        foreach(var item in _jobs){item.Result=output;item.State="Done";item.Status="✓ "+System.IO.Path.GetFileName(output);}
                         Progress.Value=done=_jobs.Count;
                         break;
                     }
-                    _last=dest;job.Result=output;job.Status="✓ "+System.IO.Path.GetFileName(output);done++;
+                    _last=dest;job.Result=output;job.State="Done";job.Status="✓ "+System.IO.Path.GetFileName(output);done++;
                 }
                 catch(OperationCanceledException){job.Status=T("Отменено","Cancelled");throw;}
-                catch(Exception ex){job.Status=ex.Message;if(combine)break;}
+                catch(Exception ex){job.State="Error";job.Status=ex.Message;if(combine)break;}
                 Progress.Value++;
             }
-            Status.Text=T($"Готово {done} из {_jobs.Count}",$"Completed {done} of {_jobs.Count}");
+            ShowSummary(done);
         }
         catch(OperationCanceledException){Status.Text=T("Отменено","Cancelled");}
         catch(Exception ex){Status.Text=ex.Message;}

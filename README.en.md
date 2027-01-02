@@ -4,6 +4,12 @@
   <img src="src/LumaToolKit/Assets/luma-256.png" alt="Luma-ToolKit logo" width="128" height="128">
 </p>
 
+### 5.0.1 · Full
+
+- Converter cards show file sizes, output formats and progress. Conversion controls stay visible while scrolling.
+- Fixed MSI detection and added APPINSTALLER, APPX, APPXBUNDLE, MSIX and MSIXBUNDLE recognition in the file picker, catalog, scanner and USB diagnostics.
+- The scanner recognizes Programs/Other and can import automatically discovered apps without duplicate cards. Choose the primary file manually for ambiguous matches.
+
 ### 5.0.0 · Luma Converter
 
 Tools → Converter. Full downloads required modules on demand. Offline includes the converter engines. Keep Modules beside the launcher. See CONVERTER.md. [Luma Converter](docs/CONVERTER.md)

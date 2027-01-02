@@ -65,7 +65,7 @@ public sealed class ScanCandidateItem : ObservableObject
     public string ProgramFolderRelativePath { get; }
     public bool HasMultipleExecutables => CandidateExecutables.Count > 1;
     public string MultipleExeHint => HasMultipleExecutables
-        ? $"В папке найдено {CandidateExecutables.Count} EXE/MSI — выберите главный:"
+        ? $"В папке найдено {CandidateExecutables.Count} файлов — выберите основной:"
         : string.Empty;
 
     public string RelativePath => SelectedExecutable.RelativePath;
@@ -249,7 +249,7 @@ public sealed class ScanProgramsViewModel : ObservableObject
         IsScanning = true;
         Candidates.Clear();
         UpdateSelectedCount();
-        StatusText = "Пассивный поиск EXE/MSI по структуре Programs/Категория/Программа (файлы НЕ запускаются)...";
+        StatusText = "Поиск приложений и установщиков по структуре Programs/Категория/Программа (файлы НЕ запускаются)...";
 
         IReadOnlyList<DiscoveredExecutable> found = await Task.Run(
             () => _scanner.ScanProgramsDirectory(_existingEntries));
@@ -273,7 +273,7 @@ public sealed class ScanProgramsViewModel : ObservableObject
         }
         else
         {
-            StatusText = $"Найдено программ: {Candidates.Count}. Проверьте профиль, категорию, тип и главный EXE перед добавлением.";
+            StatusText = $"Найдено программ: {Candidates.Count}. Проверьте профиль, категорию, тип и основной файл перед добавлением.";
         }
     }
 

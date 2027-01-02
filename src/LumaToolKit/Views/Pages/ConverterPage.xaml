@@ -11,49 +11,142 @@
    <Setter Property="TextWrapping" Value="Wrap"/>
   </Style>
  </UserControl.Resources>
- <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-  <StackPanel Margin="20,12">
-   <Border Style="{StaticResource StatCardBorderStyle}" Padding="18">
-    <StackPanel>
-     <DockPanel>
-      <TextBlock x:Name="Edition" DockPanel.Dock="Right" FontSize="13" VerticalAlignment="Center"/>
-      <TextBlock Text="Luma Converter" FontSize="21" FontWeight="SemiBold"/>
+ <Grid Margin="18,10,14,12">
+  <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+  <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+   <StackPanel Margin="0,0,6,6">
+    <StackPanel x:Name="Controls">
+     <Border Style="{StaticResource StatCardBorderStyle}" Padding="0" Background="{DynamicResource BrushOverviewHero}">
+      <Grid ClipToBounds="True">
+       <Canvas HorizontalAlignment="Right" Width="360" IsHitTestVisible="False">
+        <Path Data="M0,114 C120,110 150,-45 370,53 L370,150 Z" Fill="{DynamicResource BrushAccentGradient}" Opacity=".12"/>
+        <Path Data="M0,128 C110,100 230,10 375,75 M25,130 C140,92 245,20 375,82 M45,130 C150,94 255,28 375,89" Stroke="{DynamicResource BrushAccentPrimary}" Opacity=".28" StrokeThickness="1.5"/>
+       </Canvas>
+       <DockPanel Margin="18,16">
+        <Button x:Name="Add" Click="AddClick" Style="{StaticResource PrimaryButtonStyle}" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="12,0,0,0" Padding="16,10"/>
+        <Border Background="{DynamicResource BrushAccentGradient}" Width="48" Height="48" CornerRadius="15" Margin="0,0,14,0" VerticalAlignment="Center">
+         <Path Data="M3,8 H23 L17,2 M25,18 H5 L11,24" Stroke="White" StrokeThickness="2.4" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </Border>
+        <StackPanel VerticalAlignment="Center">
+         <WrapPanel>
+          <TextBlock Text="Luma Converter" FontSize="20" FontWeight="SemiBold"/>
+          <Border Background="{DynamicResource BrushBgSurface}" BorderBrush="{DynamicResource BrushAccentBorder}" BorderThickness="1" CornerRadius="7" Margin="10,0,0,0" VerticalAlignment="Center" Padding="8,3">
+           <TextBlock x:Name="Edition" FontSize="11" FontWeight="SemiBold"/>
+          </Border>
+         </WrapPanel>
+         <TextBlock x:Name="Hint" Margin="0,4,0,0" Foreground="{DynamicResource BrushTextSecondary}"/>
+        </StackPanel>
+       </DockPanel>
+      </Grid>
+     </Border>
+     <DockPanel Margin="2,10,0,6">
+      <Button x:Name="Clear" Click="ClearClick" DockPanel.Dock="Right" Margin="0,0,0,0"/>
+      <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+       <TextBlock x:Name="QueueTitle" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
+       <Border Background="{DynamicResource BrushBgSurface}" BorderBrush="{DynamicResource BrushAccentBorder}" BorderThickness="1" Margin="9,0,0,0" Padding="8,2" CornerRadius="9">
+        <TextBlock Text="{Binding ElementName=Queue,Path=Items.Count}" FontWeight="Bold"/>
+       </Border>
+      </StackPanel>
      </DockPanel>
-     <TextBlock x:Name="Hint" Margin="0,6,0,12" Opacity=".82"/>
-     <StackPanel x:Name="Controls">
-      <WrapPanel>
-       <Button x:Name="Add" Click="AddClick"/>
-       <Button x:Name="Remove" Click="RemoveClick"/>
-       <Button x:Name="Clear" Click="ClearClick"/>
-       <Button x:Name="Folder" Click="FolderClick"/>
-      </WrapPanel>
-      <TextBlock x:Name="Destination" Margin="0,6,0,10"/>
-      <WrapPanel Margin="0,0,0,9">
-       <ComboBox x:Name="Mode" Width="270" Margin="0,0,8,0" SelectionChanged="ModeChanged" Style="{StaticResource ModernComboBoxStyle}"/>
-       <StackPanel x:Name="CommonPanel" Orientation="Horizontal">
-       <ComboBox x:Name="Common" Width="112" Margin="0,0,8,0" Style="{StaticResource ModernComboBoxStyle}"/>
-       <Button x:Name="UseCommon" Click="UseCommonClick"/>
-       </StackPanel>
-       <TextBox x:Name="Prefix" Width="184" MaxLength="40" Margin="4,0" Style="{StaticResource ModernTextBoxStyle}"/>
-      </WrapPanel>
-      <TextBlock x:Name="ModeHelp" Margin="0,0,0,10" Opacity=".8"/>
-      <ListBox x:Name="Queue" MinHeight="64" MaxHeight="240" Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-       <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem">
-        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-        <Setter Property="Padding" Value="6,5"/>
-       </Style></ListBox.ItemContainerStyle>
+     <Grid>
+      <Border Background="{DynamicResource BrushBgCard}" CornerRadius="14" MinHeight="135">
+       <Border.Style><Style TargetType="Border">
+        <Setter Property="Visibility" Value="Collapsed"/>
+        <Style.Triggers><DataTrigger Binding="{Binding ElementName=Queue,Path=Items.Count}" Value="0"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers>
+       </Style></Border.Style>
+       <Grid>
+        <Rectangle Stroke="{DynamicResource BrushAccentBorder}" StrokeDashArray="5,4" RadiusX="14" RadiusY="14"/>
+        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+          <Border Background="#087F83" CornerRadius="9" Padding="10,8" Margin="4"><TextBlock Text="PNG" Foreground="White" FontWeight="Bold"/></Border>
+          <Border Background="#7050BF" CornerRadius="9" Padding="10,8" Margin="4"><TextBlock Text="MP4" Foreground="White" FontWeight="Bold"/></Border>
+          <Border Background="#BE4153" CornerRadius="9" Padding="10,8" Margin="4"><TextBlock Text="PDF" Foreground="White" FontWeight="Bold"/></Border>
+          <Border Background="#A65B09" CornerRadius="9" Padding="10,8" Margin="4"><TextBlock Text="ZIP" Foreground="White" FontWeight="Bold"/></Border>
+         </StackPanel>
+         <TextBlock x:Name="DropTitle" HorizontalAlignment="Center" FontWeight="SemiBold" FontSize="15" Margin="0,10,0,0"/>
+        </StackPanel>
+       </Grid>
+      </Border>
+      <ListBox x:Name="Queue" MaxHeight="370" Background="Transparent" BorderThickness="0" Padding="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.VirtualizationMode="Recycling">
+       <ListBox.ItemContainerStyle>
+        <Style TargetType="ListBoxItem">
+         <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+         <Setter Property="Template">
+          <Setter.Value><ControlTemplate TargetType="ListBoxItem">
+           <Border x:Name="Card" CornerRadius="12" Background="{DynamicResource BrushBgCard}" BorderBrush="{DynamicResource BrushBorderDefault}" BorderThickness="1" Padding="13,9" Margin="0,0,0,6">
+            <ContentPresenter/>
+           </Border>
+           <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource BrushAccentBorder}"/></Trigger>
+            <Trigger Property="IsSelected" Value="True"><Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource BrushAccentPrimary}"/></Trigger>
+           </ControlTemplate.Triggers>
+          </ControlTemplate></Setter.Value>
+         </Setter>
+        </Style>
+       </ListBox.ItemContainerStyle>
        <ListBox.ItemTemplate>
         <DataTemplate>
          <Grid>
-          <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="120"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-          <TextBlock Foreground="{DynamicResource BrushTextPrimary}" FontSize="13" Text="{Binding Name}" ToolTip="{Binding Path}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-          <ComboBox Grid.Column="1" IsEnabled="{Binding IsEnabled,ElementName=UseCommon}" ItemsSource="{Binding Targets}" SelectedItem="{Binding Target, Mode=TwoWay}" Style="{StaticResource ModernComboBoxStyle}" Margin="5,0"/>
-          <TextBlock Grid.Column="2" Foreground="{DynamicResource BrushTextPrimary}" Text="{Binding Status}" Margin="8,0,0,0" VerticalAlignment="Center" ToolTip="{Binding Status}" MaxHeight="54"/>
+          <Grid.ColumnDefinitions><ColumnDefinition Width="56"/><ColumnDefinition/><ColumnDefinition Width="36"/><ColumnDefinition Width="112"/><ColumnDefinition Width="40"/></Grid.ColumnDefinitions>
+          <Border Background="{Binding Tile}" CornerRadius="11" Width="44" Height="44" HorizontalAlignment="Left">
+           <StackPanel VerticalAlignment="Center">
+            <TextBlock Text="{Binding Glyph}" Foreground="White" FontFamily="Segoe MDL2 Assets" FontSize="17" HorizontalAlignment="Center"/>
+            <TextBlock Text="{Binding Extension}" Foreground="White" FontWeight="Bold" FontSize="10" HorizontalAlignment="Center" Margin="0,3,0,0"/>
+           </StackPanel>
+          </Border>
+          <StackPanel Grid.Column="1" VerticalAlignment="Center">
+           <TextBlock Foreground="{DynamicResource BrushTextPrimary}" FontWeight="SemiBold" FontSize="14" Text="{Binding Name}" ToolTip="{Binding Path}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+           <DockPanel Margin="0,3,0,0">
+            <TextBlock Text="{Binding SizeLabel}" Foreground="{DynamicResource BrushTextSecondary}" Margin="0,0,9,0" FontSize="12"/>
+            <Ellipse Width="7" Height="7" Margin="0,0,6,0">
+             <Ellipse.Style><Style TargetType="Ellipse">
+              <Setter Property="Fill" Value="{DynamicResource BrushAccentPrimary}"/>
+              <Style.Triggers>
+               <DataTrigger Binding="{Binding State}" Value="Done"><Setter Property="Fill" Value="#20B780"/></DataTrigger>
+               <DataTrigger Binding="{Binding State}" Value="Error"><Setter Property="Fill" Value="#DF4759"/></DataTrigger>
+              </Style.Triggers>
+             </Style></Ellipse.Style>
+            </Ellipse>
+            <TextBlock Text="{Binding Caption}" ToolTip="{Binding Caption}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" FontSize="12">
+             <TextBlock.Style><Style TargetType="TextBlock">
+              <Setter Property="Foreground" Value="{DynamicResource BrushTextSecondary}"/>
+              <Style.Triggers>
+               <DataTrigger Binding="{Binding State}" Value="Done"><Setter Property="Foreground" Value="{DynamicResource BrushTextPrimary}"/></DataTrigger>
+               <DataTrigger Binding="{Binding State}" Value="Error"><Setter Property="Foreground" Value="{DynamicResource BrushTextPrimary}"/></DataTrigger>
+              </Style.Triggers>
+             </Style></TextBlock.Style>
+            </TextBlock>
+           </DockPanel>
+          </StackPanel>
+          <TextBlock Grid.Column="2" Text="→" VerticalAlignment="Center" HorizontalAlignment="Center" FontSize="19" Foreground="{DynamicResource BrushTextSecondary}"/>
+          <ComboBox Grid.Column="3" VerticalAlignment="Center" ItemsSource="{Binding Targets}" SelectedItem="{Binding Target,Mode=TwoWay}" Style="{StaticResource ModernComboBoxStyle}" Visibility="{Binding Picker}" />
+          <TextBlock Grid.Column="3" Foreground="{DynamicResource BrushTextPrimary}" Text="{Binding BatchTarget}" VerticalAlignment="Center" HorizontalAlignment="Center" FontWeight="SemiBold"/>
+          <Button Grid.Column="4" Click="RemoveClick" Content="×" FontSize="17" Padding="0" Width="28" Height="28" MinWidth="0" Margin="10,0,0,0" VerticalAlignment="Center" ToolTip="{Binding RemoveLabel}"/>
          </Grid>
         </DataTemplate>
        </ListBox.ItemTemplate>
       </ListBox>
-      <WrapPanel Margin="0,10">
+     </Grid>
+     <Border Style="{StaticResource StatCardBorderStyle}" Padding="15" Margin="0,7,0,0">
+      <StackPanel>
+       <TextBlock x:Name="SettingsTitle" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,7"/>
+       <WrapPanel>
+        <ComboBox x:Name="Mode" Width="270" Margin="0,3,8,3" SelectionChanged="ModeChanged" Style="{StaticResource ModernComboBoxStyle}"/>
+        <StackPanel x:Name="CommonPanel" Orientation="Horizontal">
+         <ComboBox x:Name="Common" Width="100" Margin="0,3,8,3" Style="{StaticResource ModernComboBoxStyle}"/>
+         <Button x:Name="UseCommon" Click="UseCommonClick"/>
+        </StackPanel>
+        <TextBox x:Name="Prefix" Width="180" MaxLength="40" Margin="0,3" Style="{StaticResource ModernTextBoxStyle}"/>
+       </WrapPanel>
+       <TextBlock x:Name="ModeHelp" Margin="0,5,0,9" Foreground="{DynamicResource BrushTextSecondary}"/>
+       <DockPanel>
+        <Button x:Name="Folder" Click="FolderClick"/>
+        <TextBlock x:Name="Destination" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" ToolTip="{Binding RelativeSource={RelativeSource Self},Path=Text}"/>
+       </DockPanel>
+       <Expander x:Name="Advanced" Foreground="{DynamicResource BrushTextPrimary}" Margin="0,9,0,0">
+        <StackPanel>
+         <TextBlock x:Name="ZeroHint" Margin="0,9,0,0"/>
+         <WrapPanel Margin="0,10">
        <TextBlock x:Name="QualityText" VerticalAlignment="Center"/>
        <Slider x:Name="Quality" Minimum="10" Maximum="100" Value="85" Width="115" Margin="8,0" VerticalAlignment="Center"/>
        <TextBlock Text="{Binding ElementName=Quality,Path=Value,StringFormat=F0}" VerticalAlignment="Center" Margin="0,0,15,0"/>
@@ -70,26 +163,38 @@
        <CheckBox x:Name="Hardware" Style="{StaticResource ModernCheckBoxStyle}" Margin="0,3,15,3"/>
        <CheckBox x:Name="Strip" Style="{StaticResource ModernCheckBoxStyle}" IsChecked="True" Margin="0,3,15,3"/>
       </WrapPanel>
-     </StackPanel>
-     <ProgressBar Style="{StaticResource ModernProgressBarStyle}" x:Name="Progress" Height="5" Margin="0,13,0,10"/>
-     <WrapPanel>
-      <Button x:Name="Run" Click="RunClick" Style="{StaticResource PrimaryButtonStyle}" Margin="0,3,8,3"/>
+        </StackPanel>
+       </Expander>
+      </StackPanel>
+     </Border>
+    </StackPanel>
+    <Border Style="{StaticResource StatCardBorderStyle}" Margin="0,12,0,0" Padding="18">
+    <StackPanel>
+     <DockPanel>
+      <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+       <Button x:Name="Modules" Click="ModulesClick"/>
+      <Button x:Name="InstallAll" Click="InstallClick"/>
+      </StackPanel>
+      <TextBlock x:Name="ModuleHint" Foreground="{DynamicResource BrushTextSecondary}" Margin="0,0,10,0" VerticalAlignment="Center"/>
+     </DockPanel>
+     <TextBlock x:Name="Details"/>
+    </StackPanel>
+   </Border>
+   </StackPanel>
+  </ScrollViewer>
+  <Border Grid.Row="1" Style="{StaticResource StatCardBorderStyle}" Padding="14,10" Margin="0,4,6,0">
+   <StackPanel>
+    <DockPanel>
+     <Button x:Name="Run" Click="RunClick" Style="{StaticResource PrimaryButtonStyle}" DockPanel.Dock="Right" Margin="8,0,0,0"/>
+     <WrapPanel VerticalAlignment="Center">
       <Button x:Name="Pause" Click="PauseClick" IsEnabled="False"/>
       <Button x:Name="Cancel" Click="CancelClick" IsEnabled="False"/>
       <Button x:Name="Open" Click="OpenClick"/>
      </WrapPanel>
-     <TextBlock x:Name="Status" Margin="0,8,0,0"/>
-    </StackPanel>
-   </Border>
-   <Border Style="{StaticResource StatCardBorderStyle}" Margin="0,12,0,0" Padding="18">
-    <StackPanel>
-     <WrapPanel>
-      <Button x:Name="Modules" Click="ModulesClick"/>
-      <Button x:Name="InstallAll" Click="InstallClick"/>
-     </WrapPanel>
-     <TextBlock x:Name="Details" Margin="0,6,0,0"/>
-    </StackPanel>
-   </Border>
-  </StackPanel>
- </ScrollViewer>
+    </DockPanel>
+    <ProgressBar Style="{StaticResource ModernProgressBarStyle}" x:Name="Progress" Height="4" Margin="0,8,0,6"/>
+    <TextBlock x:Name="Status" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTip="{Binding RelativeSource={RelativeSource Self},Path=Text}"/>
+   </StackPanel>
+  </Border>
+ </Grid>
 </UserControl>

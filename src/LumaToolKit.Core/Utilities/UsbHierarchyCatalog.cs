@@ -76,11 +76,11 @@ public static class UsbHierarchyCatalog
     ];
 
     /// <summary>
-    /// Categories understood by scanners and existing user libraries. Utilities remains readable for
+    /// Categories understood by scanners and existing user libraries. Utilities and Other remain readable for
     /// backward compatibility, but is deliberately excluded from any generated folder tree.
     /// </summary>
     public static readonly IReadOnlyList<string> KnownCategorySubfolders =
-        DefaultCategorySubfolders.Append("Utilities").OrderBy(category => category, StringComparer.OrdinalIgnoreCase).ToArray();
+        DefaultCategorySubfolders.Append("Utilities").Append("Other").OrderBy(category => category, StringComparer.OrdinalIgnoreCase).ToArray();
 
     // Legacy aliases kept for backward compatibility with older code paths.
     public static readonly IReadOnlyList<string> SharedCategorySubfolders = KnownCategorySubfolders;
@@ -513,11 +513,7 @@ public static class UsbHierarchyCatalog
 
         string ext = Path.GetExtension(norm);
         string folder = norm;
-        if (ext.Equals(".exe", StringComparison.OrdinalIgnoreCase) ||
-            ext.Equals(".msi", StringComparison.OrdinalIgnoreCase) ||
-            ext.Equals(".msix", StringComparison.OrdinalIgnoreCase) ||
-            ext.Equals(".bat", StringComparison.OrdinalIgnoreCase) ||
-            ext.Equals(".cmd", StringComparison.OrdinalIgnoreCase) ||
+        if (WindowsProgramFiles.IsLauncher(ext) ||
             ext.Equals(".ps1", StringComparison.OrdinalIgnoreCase))
         {
             int slash = norm.LastIndexOf('/');

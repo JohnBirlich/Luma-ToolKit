@@ -51,7 +51,7 @@ public sealed class AppEditorViewModel : ObservableObject
 
     private ImageSource? _previewIcon;
     private string _resolvedPathPreview = string.Empty;
-    private string _fileStatusText = "Выберите EXE/MSI/BAT файл или укажите относительный путь";
+    private string _fileStatusText = "Выберите файл приложения или укажите относительный путь";
     private bool _fileExists;
     private bool _isExternalDriveWarning;
     private string _validationError = string.Empty;
@@ -142,7 +142,7 @@ public sealed class AppEditorViewModel : ObservableObject
     public bool IsEditMode { get; }
     public string DialogTitle => IsEditMode ? "Редактировать программу" : "Добавить программу";
     public string DialogSubtitle => IsEditMode
-        ? "Настройте профили (Basic/Advanced), тип пакета, главный EXE, рабочую папку и аргументы"
+        ? "Настройте профили (Basic/Advanced), тип пакета, основной файл, рабочую папку и аргументы"
         : "Выберите файл на USB — путь автоматически станет относительным, без привязки к букве диска";
     public string SaveButtonText => IsEditMode ? "Сохранить изменения" : "Добавить в каталог";
 
@@ -673,7 +673,7 @@ public sealed class AppEditorViewModel : ObservableObject
             IsExternalDriveWarning = false;
             FileStatusText = IsSystemType
                 ? "Системное приложение Windows (обнаруживается автоматически)"
-                : "Выберите EXE/MSI/BAT файл или укажите относительный путь (напр. ../Programs/SystemTools/MemReduct/Portable/memreduct.exe)";
+                : "Выберите файл приложения или укажите относительный путь (напр. ../Programs/SystemTools/MemReduct/Portable/memreduct.exe)";
             PreviewIcon = null;
             return;
         }
@@ -723,7 +723,7 @@ public sealed class AppEditorViewModel : ObservableObject
         }
         else if (Directory.Exists(resolved))
         {
-            FileStatusText = "Папка найдена — укажите главный EXE или поместите файлы в Installer/Portable/Package";
+            FileStatusText = "Папка найдена — укажите основной файл или поместите файлы в Installer/Portable/Package";
             PreviewIcon = null;
         }
         else

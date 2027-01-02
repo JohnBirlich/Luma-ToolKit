@@ -11,35 +11,13 @@ permissions:
   contents: read
 
 jobs:
-  plan:
-    runs-on: ubuntu-latest
-    outputs:
-      targets: ${{ steps.select.outputs.targets }}
-      series: ${{ steps.select.outputs.series }}
-    steps:
-      - id: select
-        env:
-          SERIES: ${{ (github.event_name == 'pull_request' && github.head_ref == 'dot/ltk-full-series') || (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.before == '39d473efcc81a1307ee474ab2ad6df56fc229b4d') }}
-        run: |
-          echo "series=$SERIES" >> "$GITHUB_OUTPUT"
-          if [[ "$SERIES" == "true" ]]; then
-            echo 'targets=[{"tag":"v4.2.0","revision":"7afb6a23190a341a779ac264ab6b3c35bec9cfc0"},{"tag":"v4.3.0","revision":"cf4b62efe007d6ae9181fe58b3eb13cafc5b08f8"},{"tag":"v4.4.0","revision":"98f7f4b4b137a8d799b79445d23d438d2c1a53f6"},{"tag":"v4.5.0","revision":"1c1d1be055b5130c2ff802c85c236af5d810f4e3"},{"tag":"v4.6.0","revision":"115f8344f1beb8fbf668283a18e458e1fef16137"},{"tag":"v5.0.0","revision":""}]' >> "$GITHUB_OUTPUT"
-          else
-            echo 'targets=[{"tag":"","revision":""}]' >> "$GITHUB_OUTPUT"
-          fi
   build-windows:
-    needs: plan
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.plan.outputs.targets) }}
-    name: Test, Build & Single-File Publish (Windows x64) ${{ matrix.tag }}
+    name: Test, Build & Single-File Publish (Windows x64)
     runs-on: windows-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          ref: ${{ matrix.revision || github.sha }}
           persist-credentials: false
 
       - name: Setup .NET 10 SDK
@@ -49,8 +27,6 @@ jobs:
 
       - name: Read single-source version from Directory.Build.props
         id: version
-        env:
-          RELEASE_TAG: ${{ matrix.tag }}
         shell: pwsh
         run: |
           [xml]$props = Get-Content -Path "Directory.Build.props" -Encoding UTF8
@@ -58,13 +34,7 @@ jobs:
           if ([string]::IsNullOrWhiteSpace($ver)) {
             throw "Failed to read <ToolkitVersion> from Directory.Build.props"
           }
-          $tag = $env:RELEASE_TAG
-          if ([string]::IsNullOrWhiteSpace($tag)) {
-            $tag = "v$ver"
-          }
-          if ($tag -ne "v$ver") {
-            throw "Release tag $tag does not match Directory.Build.props version v$ver."
-          }
+          $tag = "v$ver"
           "semver=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           Write-Host "Toolkit version: $ver (tag: $tag)"
@@ -267,7 +237,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: wpf-startup-diagnostics-${{ matrix.tag }}
+          name: wpf-startup-diagnostics
           path: |
             dist/startup-diagnostics/
             dist/PortableLauncher/Data/Logs/
@@ -375,7 +345,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: test-results-trx-${{ matrix.tag }}
+          name: test-results-trx
           path: TestResults/test-results.trx
           if-no-files-found: ignore
           retention-days: 30
@@ -395,57 +365,36 @@ jobs:
           retention-days: 30
 
   publish-release:
-    name: Publish Full editions in version order
-    needs: [plan, build-windows]
-    if: github.event_name == 'push' && github.repository == 'JohnBirlich/Luma-ToolKit' && github.ref == 'refs/heads/main' && needs.plan.outputs.series == 'true'
-    concurrency:
-      group: ltk-full-release-series
-      cancel-in-progress: false
+    name: Publish LTK Full v5.0.1
+    needs: build-windows
+    if: github.event_name == 'push' && github.repository == 'JohnBirlich/Luma-ToolKit' && github.ref == 'refs/heads/main' && github.event.before == '3865b174e1fd10cf15c7c90e4c6b591cee586d59'
     permissions:
       contents: write
     runs-on: ubuntu-latest
     steps:
-      - name: Download this run's verified Full archives
+      - name: Download verified Full build
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          pattern: LTK-Full-v*-win-x64
+          name: LTK-Full-v5.0.1-win-x64
           path: release-assets
-      - name: Preflight the complete series and publish sequentially
+      - name: Check hashes and publish only the Full launcher, ZIP and checksums
         env:
           GH_TOKEN: ${{ github.token }}
-          TARGETS: ${{ needs.plan.outputs.targets }}
         shell: bash
         run: |
           set -euo pipefail
           cd release-assets
-          for tag in v4.2.0 v4.3.0 v4.4.0 v4.5.0 v4.6.0 v5.0.0; do
-            sha=$(jq -er --arg t "$tag" '.[] | select(.tag==$t) | .revision' <<<"$TARGETS")
-            sha=${sha:-$GITHUB_SHA}
-            [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
-            dir="LTK-Full-$tag-win-x64"
-            exe="Luma-ToolKit-$tag.exe"
-            zip="LTK-Full-$tag-win-x64.zip"
-            (cd "$dir" && diff -u <(tr -d '\r' < SHA256SUMS.txt) <(sha256sum -- "$exe" "$zip"))
-            gh api "repos/$GITHUB_REPOSITORY/contents/docs/RELEASE_NOTES_$tag.md?ref=$sha" --jq .content | base64 --decode > "$dir/notes.md"
-            [[ -s "$dir/notes.md" ]]
-            echo "$sha" > "$dir/target"
-            if gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft > /dev/null 2>&1; then
-              [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha)" == "$sha" ]]
-              mkdir "$dir/previous"
-              gh release download "$tag" -R "$GITHUB_REPOSITORY" --dir "$dir/previous" --pattern SHA256SUMS.txt
-              cmp "$dir/SHA256SUMS.txt" "$dir/previous/SHA256SUMS.txt"
-              touch "$dir/skip"
-            elif git ls-remote --exit-code "https://github.com/$GITHUB_REPOSITORY.git" "refs/tags/$tag" >/dev/null; then
-              echo "::error::Existing tag $tag without matching release"
-              exit 1
-            else
-              status=$?
-              [[ "$status" == 2 ]]
-            fi
-          done
-          for tag in v4.2.0 v4.3.0 v4.4.0 v4.5.0 v4.6.0 v5.0.0; do
-            dir="LTK-Full-$tag-win-x64"
-            if [[ -e "$dir/skip" ]]; then continue; fi
-            gh release create "$tag" "$dir/Luma-ToolKit-$tag.exe" "$dir/LTK-Full-$tag-win-x64.zip" "$dir/SHA256SUMS.txt" --repo "$GITHUB_REPOSITORY" --target "$(cat "$dir/target")" --title "Luma-ToolKit $tag · Full" --notes-file "$dir/notes.md" --latest
-            gh release view "$tag" -R "$GITHUB_REPOSITORY" --json url,tagName,isDraft,assets
-          done
+          tag=v5.0.1
+          exe="Luma-ToolKit-$tag.exe"
+          zip="LTK-Full-$tag-win-x64.zip"
+          diff -u <(tr -d '\r' < SHA256SUMS.txt) <(sha256sum -- "$exe" "$zip")
+          gh api "repos/$GITHUB_REPOSITORY/contents/docs/RELEASE_NOTES_$tag.md?ref=$GITHUB_SHA" --jq .content | base64 --decode > notes.md
+          test -s notes.md
+          if git ls-remote --exit-code "https://github.com/$GITHUB_REPOSITORY.git" "refs/tags/$tag"; then
+            echo "::error::Existing tag $tag"
+            exit 1
+          else
+            test "$?" = 2
+          fi
+          gh release create "$tag" "$exe" "$zip" SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Luma-ToolKit $tag · Full" --notes-file notes.md --latest
+          gh release view "$tag" -R "$GITHUB_REPOSITORY" --json url,tagName,isDraft,assets
